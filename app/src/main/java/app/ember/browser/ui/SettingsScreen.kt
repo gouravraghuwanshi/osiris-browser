@@ -134,6 +134,7 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
         row(R.drawable.ic_globe, "Web apps", webAppsSummary()) { openWebApps() }
         row(R.drawable.ic_sparkles, "Gesture guide", "Replay the pill tour") { (act as? BrowserActivity)?.replayGestureGuide() }
         row(R.drawable.ic_download, "Updates", if (Prefs.updateNotify) "Notify me" else "Off") { pickUpdates() }
+        row(R.drawable.ic_shield, "Diagnostics", diagSummary()) { openDiagnostics() }
 
         // about: the OSIRIS mark, then one quiet line
         col.addView(Kit.text(this, "OSIRIS", 11f, c.soft, Kit.FUNKY).apply { gravity = Gravity.CENTER; letterSpacing = 0.3f },
@@ -145,6 +146,51 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
             setOnClickListener { Haptics.tap(it); Changelog.show(act) }
         }, LinearLayout.LayoutParams(-1, -2))
         scroll.post { scroll.scrollTo(0, y) }
+    }
+
+    private fun diagSummary(): String {
+        val errs = app.ember.browser.Diag.errorCount.get() + app.ember.browser.Diag.jsErrorCount.get()
+        val res = app.ember.browser.Diag.adblockResourceCount.get()
+        return when {
+            !Adblock.ready -> "Adblock not ready"
+            res == 0 -> "0 scriptlet resources"
+            errs > 0 -> "$errs error${if (errs == 1) "" else "s"}"
+            else -> "Healthy"
+        }
+    }
+
+    private fun openDiagnostics() {
+        val res = app.ember.browser.Diag.adblockResourceCount.get()
+        val pop = app.ember.browser.Diag.adblockPopupRuleCount.get()
+        val csp = app.ember.browser.Diag.cspBlockedCount.get()
+        val errs = app.ember.browser.Diag.errorCount.get()
+        val jsErrs = app.ember.browser.Diag.jsErrorCount.get()
+        val lines = buildList {
+            add("Adblock engine: ${if (Adblock.ready) "Ready" else "NOT READY"}")
+            add("Status: ${Adblock.status}")
+            add("Scriptlet/redirect resources: ${if (res < 0) "not loaded yet" else res}")
+            add("Popup rules: ${if (pop < 0) "not loaded yet" else pop}")
+            add("CSP-blocked scriptlets (session): $csp")
+            add("App errors: $errs · JS errors: $jsErrs")
+            app.ember.browser.Diag.adblockLastError?.let { add("Last adblock error: $it") }
+            val ev = app.ember.browser.Diag.snapshotEvents()
+            if (ev.isNotEmpty()) {
+                add("")
+                add("Recent events:")
+                ev.take(12).forEach { add("• $it") }
+            }
+        }
+        val body = Kit.text(act, lines.joinToString("\n"), 12.5f, c.soft).apply {
+            setPadding(dpi(16f), dpi(4f), dpi(16f), dpi(12f))
+            setTextIsSelectable(true)
+        }
+        Sheet(act, "Diagnostics", "Health checks for this session")
+            .apply { add(body) }
+            .buttons("Done", "Clear log") {
+                app.ember.browser.Diag.clearEvents()
+                build()
+            }
+            .show()
     }
 
     private fun autoCloseLabel() = if (Prefs.autoCloseDays <= 0) "Off" else "${Prefs.autoCloseDays} days"
