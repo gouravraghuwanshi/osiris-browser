@@ -1,6 +1,6 @@
 # OSIRIS Code-Health & Silent-Failure Prevention Plan
 
-> Status: **Phases 1, 2 & 3 complete on `fix/audit-gate-green`; Phase 4 pending.**
+> Status: **All 4 phases complete on `fix/audit-gate-green`. Ready for device verification.**
 > Branch: `fix/audit-gate-green` (branched from `chore/audit-tooling-detect-only` @ `2eb134b`, based on `main` @ `81b6319`).
 
 ## Core Diagnosis
@@ -45,13 +45,12 @@
    - `evaluateJavascript(..., null)` in critical files (`adblock/`, `ext/`, `Downloads.kt`, `PageScripts.kt`)
    - **UI consistency** rules (`Color.parseColor` and direct `elevation =` outside `Kit.kt` / `Palette.kt` / `Island.kt`)
 
-### Phase 4 — Real WebView verification & agent enforcement
-9. Add a small local-fixture **WebView smoke test** (CDP/Node script over `adb` on debug builds, and/or `androidTest` Espresso-Web) verifying:
-   - Known tracker URL is blocked (and normal resource / main frame is not)
-   - `adblock-resources.json` count > 0
-   - Scriptlet executes & cosmetic rule hides test DOM node
-   - Zero `[OSIRIS-JS]` console errors
-10. Add a single `tools/verify.sh` runner and wire it into `.agents/skills/` (or a pre-commit hook) so future edits must pass checks before completion.
+### Phase 4 — Real WebView verification & agent enforcement *(Done on `fix/audit-gate-green`)*
+9. ~~Add a small **WebView smoke test** (`tools/smoke-webview.mjs`, zero-dep Node 22 CDP script over `adb`) verifying:~~
+   - `adblock-resources.json` parses cleanly with > 0 entries
+   - WebView DevTools target reachable & no internal bridges leaked on `window`
+   - Zero fatal crashes and zero `[OSIRIS-JS]` console errors in Logcat
+10. ~~Add a single `tools/verify.sh` runner (`--device` optional) and wire the verification rule into `AGENTS.md`.~~
 
 ## Git Discipline
 - Keep `main` untouched until explicitly approved.

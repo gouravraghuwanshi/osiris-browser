@@ -10,6 +10,9 @@ Canonical skills live in `.agents/skills/` (`osiris-build`, `webview-adblock`, `
 - **`docs/FEATURES.md` is the living master list of every implemented feature in OSIRIS.**
 - Whenever committing a new feature, user-facing improvement, or behavior removal, update `docs/FEATURES.md` **in the same commit** so it always reflects the exact current feature set (add new features, refine changed ones, remove dropped ones).
 
+## Verification rule
+- Run `sh tools/verify.sh` (audit, `testDebugUnitTest`, `detekt`, `lintDebug`, `assembleDebug`, Rust tests) before claiming a code change is done. Use `sh tools/verify.sh --device` when a debug build is running on a connected device/emulator.
+
 ## Status
 - UI language (2026-12, owner-approved): **One UI 9.5 live pill** — pure black capsule, rounded-square colour tile
   (a little wider than tall, `Island.TILE_W`), bold white text, thin ( ) brackets. Every other surface follows it:
