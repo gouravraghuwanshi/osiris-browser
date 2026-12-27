@@ -62,7 +62,9 @@ try {
     adb("forward", `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
     forwarded = true;
 
-    const resp = await fetch(`http://127.0.0.1:${PORT}/json/list`);
+    const resp = await fetch(`http://127.0.0.1:${PORT}/json/list`, {
+      signal: AbortSignal.timeout(4000),
+    });
     const targets = await resp.json();
     const pages = targets.filter((t) => t.type === "page" && t.webSocketDebuggerUrl);
     if (pages.length === 0) {
