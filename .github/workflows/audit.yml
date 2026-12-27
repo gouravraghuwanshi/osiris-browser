@@ -35,8 +35,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
-      - name: Kotlin unit tests + Android Lint (debug variant)
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+      - name: Kotlin unit tests + Detekt + Android Lint (debug variant)
+        run: ./gradlew testDebugUnitTest detekt lintDebug assembleDebug
 
   rust:
     runs-on: ubuntu-latest

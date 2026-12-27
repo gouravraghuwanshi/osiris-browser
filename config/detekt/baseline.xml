@@ -1,0 +1,13 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>SwallowedException:BrowserActivity.kt$BrowserActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:BrowserActivity.kt$BrowserActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Downloads.kt$Downloads$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:Extensions.kt$Extensions$err: Throwable</ID>
+    <ID>TooGenericExceptionCaught:Extensions.kt$Extensions$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:UserCss.kt$UserCss$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:UserCss.kt$UserCss.&lt;no name provided&gt;$t: Throwable</ID>
+  </CurrentIssues>
+</SmellBaseline>

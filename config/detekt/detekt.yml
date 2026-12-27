@@ -1,0 +1,42 @@
+# Focused Detekt ruleset for OSIRIS (behavior & silent-failure rules, not formatting nits).
+# Existing findings live in config/detekt/baseline.xml so CI fails only on NEW violations.
+
+build:
+  maxIssues: 0
+
+exceptions:
+  active: true
+  SwallowedException:
+    active: true
+    ignoredExceptionTypes:
+      - 'InterruptedException'
+      - 'MalformedURLException'
+      - 'NumberFormatException'
+      - 'ParseException'
+  TooGenericExceptionCaught:
+    active: true
+    exceptionNames:
+      - 'Exception'
+      - 'RuntimeException'
+      - 'Throwable'
+  NotImplementedDeclaration:
+    active: true
+  PrintStackTrace:
+    active: true
+
+empty-blocks:
+  active: true
+  EmptyCatchBlock:
+    active: true
+    allowedExceptionNameRegex: '_|(ignore|expected).*'
+  EmptyFinallyBlock:
+    active: true
+
+potential-bugs:
+  active: true
+  UnreachableCode:
+    active: true
+  UselessPostfixExpression:
+    active: true
+  UnsafeCallOnNullableType:
+    active: false # Kotlin handles nullability; keep signal focused on silent failures
