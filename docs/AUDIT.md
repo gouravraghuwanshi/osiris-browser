@@ -112,3 +112,4 @@ Phases 1 & 2 of `docs/CODE-HEALTH-PLAN.md` resolved the blocking gates on `fix/a
 - `.github/workflows/audit.yml` now includes `cargo clippy -- -D warnings` and a non-blocking `semgrep` job (`850af59`).
 - `Diag.kt` + `WebChromeClient.onConsoleMessage()` capture JS errors (`d29ef9a`); silent swallows in `Adblock.kt`, `Downloads.kt`, and `Extensions.kt` report to `Diag` (`8681b2a`); **Settings → Diagnostics** surfaces live health & recent events (`c5a6ad7`).
 - App-wide ratio is now **223** swallow-style sites vs **9** `Log.*` calls (critical paths routed through `Diag.report`).
+- **Phase 3:** Detekt `1.23.8` configured in `config/detekt/detekt.yml` with `config/detekt/baseline.xml` (7 existing findings baselined; `./gradlew detekt` passes with **0 new smells** and is wired into `.github/workflows/audit.yml`). `.semgrep/osiris.yml` expanded with `osiris-eval-js-null-callback`, `osiris-ui-raw-color-parse`, and `osiris-ui-direct-elevation`.

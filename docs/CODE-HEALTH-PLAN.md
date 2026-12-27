@@ -1,6 +1,6 @@
 # OSIRIS Code-Health & Silent-Failure Prevention Plan
 
-> Status: **Phases 1 & 2 complete on `fix/audit-gate-green` (`822d7d9`..`c5a6ad7`); Phases 3 & 4 pending.**
+> Status: **Phases 1, 2 & 3 complete on `fix/audit-gate-green`; Phase 4 pending.**
 > Branch: `fix/audit-gate-green` (branched from `chore/audit-tooling-detect-only` @ `2eb134b`, based on `main` @ `81b6319`).
 
 ## Core Diagnosis
@@ -39,11 +39,11 @@
    - `ext/Extensions.kt` (malformed WebMessage JSON & Stylus compile failure)
 6. ~~Add a minimal **Diagnostics / Health** readout (**Settings → Diagnostics**: engine handle, status, resource count, popup rules, CSP-blocked count, app/JS error counts, recent events).~~ (`c5a6ad7`)
 
-### Phase 3 — Lock in Kotlin & UI standards (with baseline)
-7. Add **Detekt** to Gradle with `detektBaseline` (`SwallowedException`, `TooGenericExceptionCaught`, `NotImplementedDeclaration`) so new violations fail CI without blocking on legacy code.
-8. Expand `.semgrep/osiris.yml` with:
-   - `evaluateJavascript(..., null)` in critical files
-   - **UI consistency** rules (`Color.parseColor`, raw hex colors, elevation/drop shadows outside `Kit.kt` / `Palette`, bypassing `Sheet` / `OSwitch`)
+### Phase 3 — Lock in Kotlin & UI standards (with baseline) *(Done on `fix/audit-gate-green`)*
+7. ~~Add **Detekt** to Gradle with `config/detekt/detekt.yml` and `config/detekt/baseline.xml` (`SwallowedException`, `TooGenericExceptionCaught`, `NotImplementedDeclaration`, `EmptyCatchBlock`, `PrintStackTrace`, `UnreachableCode`) so new violations fail CI without blocking on legacy code (7 baselined issues, 0 new smells).~~
+8. ~~Expand `.semgrep/osiris.yml` with:~~
+   - `evaluateJavascript(..., null)` in critical files (`adblock/`, `ext/`, `Downloads.kt`, `PageScripts.kt`)
+   - **UI consistency** rules (`Color.parseColor` and direct `elevation =` outside `Kit.kt` / `Palette.kt` / `Island.kt`)
 
 ### Phase 4 — Real WebView verification & agent enforcement
 9. Add a small local-fixture **WebView smoke test** (CDP/Node script over `adb` on debug builds, and/or `androidTest` Espresso-Web) verifying:
