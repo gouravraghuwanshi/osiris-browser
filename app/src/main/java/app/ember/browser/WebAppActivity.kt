@@ -1070,7 +1070,14 @@ class WebAppActivity : Activity(), Downloads.Ui, MediaService.Controller {
     }
 
     private inner class AppFocusBridge {
-        @JavascriptInterface fun focus() {}
+        @JavascriptInterface fun tapEdit() {
+            main.post {
+                val w = popupWeb ?: mainWeb ?: return@post
+                w.requestFocus()
+                getSystemService(InputMethodManager::class.java)
+                    ?.showSoftInput(w, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
     }
 
     // ---- Menu & Handoff ----
