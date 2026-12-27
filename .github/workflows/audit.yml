@@ -1,0 +1,40 @@
+name: audit
+
+# Detect-only gate added on chore/audit-tooling-detect-only.
+# `audit` job is expected to FAIL until the findings it reports are fixed
+# (see docs/AUDIT.md) -- that red build is the point of the exercise.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Detect-only audit (bridge contracts, assets, JS syntax, silent swallows)
+        run: sh tools/audit.sh
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Kotlin unit tests + Android Lint (debug variant)
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (adblock-jni) tests
+        working-directory: rust/adblock-jni
+        run: cargo test --release

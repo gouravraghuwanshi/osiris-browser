@@ -1,0 +1,24 @@
+# OSIRIS custom Semgrep rules (detect-only phase: WARNING severity, non-blocking).
+# The blocking gate is tools/audit.py; these rules surface the same patterns
+# inline in PRs / IDEs. Run: semgrep --config .semgrep/osiris.yml app/src/main
+rules:
+  - id: osiris-silent-get-or-null-return
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Silent swallow: runCatching/getOrNull falling through to `return` hides
+      load failures (e.g. adblock resources) with no log or status. Log or
+      surface via setStatus before returning.
+    pattern-either:
+      - pattern: "$X.getOrNull() ?: return"
+      - pattern: "$X.getOrNull() ?: return $Y"
+      - pattern: "$X.getOrDefault($Y) ?: return"
+
+  - id: osiris-empty-js-catch
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      Empty catch in injected JS hides bridge failures (e.g. a missing
+      @JavascriptInterface method). Prefer an existence guard
+      (bridge.method && bridge.method(...)) so absence is visible in audit.
+    pattern: catch (_) { }
