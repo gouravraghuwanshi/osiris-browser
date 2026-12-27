@@ -11,6 +11,7 @@ import app.ember.browser.ui.Palette
 class EmberApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Diag.init(this)
         app.ember.browser.ui.Kit.loadFonts(this)
         Prefs.init(this)
         Db.init(this)

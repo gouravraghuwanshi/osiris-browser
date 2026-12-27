@@ -794,6 +794,13 @@ class WebAppActivity : Activity(), Downloads.Ui, MediaService.Controller {
     }
 
     private inner class AppChrome(private val t: Tab, private val isPopup: Boolean) : WebChromeClient() {
+        override fun onConsoleMessage(cm: android.webkit.ConsoleMessage): Boolean {
+            if (cm.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                Diag.jsError(cm.sourceId(), cm.lineNumber(), cm.message())
+            }
+            return false
+        }
+
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (!isUserGesture) return false
             val hit = runCatching { view.hitTestResult }.getOrNull()

@@ -3677,6 +3677,13 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             if (t === current) island.setProgress(p)
         }
 
+        override fun onConsoleMessage(cm: android.webkit.ConsoleMessage): Boolean {
+            if (cm.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                Diag.jsError(cm.sourceId(), cm.lineNumber(), cm.message())
+            }
+            return false
+        }
+
         override fun onReceivedTitle(view: WebView, title: String?) {
             if (!title.isNullOrBlank()) t.title = title
             if (t === current) updateIsland()
