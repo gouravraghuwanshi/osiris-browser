@@ -1,7 +1,7 @@
 # OSIRIS Code-Health & Silent-Failure Prevention Plan
 
-> Status: **Saved — awaiting go-ahead before implementation.**
-> Branch: `chore/audit-tooling-detect-only` (based on `main` @ `81b6319`).
+> Status: **Phases 1 & 2 complete on `fix/audit-gate-green` (`822d7d9`..`c5a6ad7`); Phases 3 & 4 pending.**
+> Branch: `fix/audit-gate-green` (branched from `chore/audit-tooling-detect-only` @ `2eb134b`, based on `main` @ `81b6319`).
 
 ## Core Diagnosis
 - **No single LSP, plugin, or skill solves this.** LSPs catch single-language compile/type errors. OSIRIS breaks at:
@@ -26,19 +26,18 @@
 
 ## Phased Execution Route (one focused commit per step)
 
-### Phase 1 — Make the existing gate green & strict
-1. Fix the 1 `tools/audit.py` FAIL: add `tapEdit()` to `WebAppActivity`'s `AppFocusBridge` (`BUGS.md` H6).
-2. Fix the 4 `lintDebug` `NewApi` errors (`FunkyText.kt:164`, `WebViewSetup.kt:84`, `values/themes.xml:9`, `values-night/themes.xml:9`) so CI `lintDebug` passes.
-3. Expand `.github/workflows/audit.yml` with `cargo clippy -- -D warnings` (in `rust/adblock-jni/`) and Semgrep (non-blocking warnings initially).
+### Phase 1 — Make the existing gate green & strict *(Done on `fix/audit-gate-green`)*
+1. ~~Fix the 1 `tools/audit.py` FAIL: add `tapEdit()` to `WebAppActivity`'s `AppFocusBridge` (`BUGS.md` H6).~~ (`822d7d9`)
+2. ~~Fix the 4 `lintDebug` `NewApi` errors (`FunkyText.kt:164`, `WebViewSetup.kt:84`, `values/themes.xml:9`, `values-night/themes.xml:9`) so CI `lintDebug` passes.~~ (`cdf09f9`)
+3. ~~Expand `.github/workflows/audit.yml` with `cargo clippy -- -D warnings` (in `rust/adblock-jni/`) and Semgrep (non-blocking warnings initially).~~ (`850af59`)
 
-### Phase 2 — Stop silent failures (debug + adblock + diagnostics)
-4. Wire `WebChromeClient.onConsoleMessage()` in `BrowserActivity` and `WebAppActivity` (debug builds → `[OSIRIS-JS]` Logcat tag; optionally flag script/CSP errors).
-5. Add a lightweight `report(tag, e)` / `debugCatch(tag)` helper (zero external SDK / APK bloat) and replace silent swallows in critical paths:
-   - `adblock/Adblock.kt` (`adblock-resources.json` load + deserialize → `0L`)
-   - `PageScripts.kt`
-   - `Downloads.kt`
-   - `ext/Extensions.kt`
-6. Add a minimal **Diagnostics / Health** readout (engine handle ≠ 0, filter rule count, `adblock-resources.json` count, list age, CSP-blocked count) so degraded adblock is immediately visible.
+### Phase 2 — Stop silent failures (debug + adblock + diagnostics) *(Done on `fix/audit-gate-green`)*
+4. ~~Wire `WebChromeClient.onConsoleMessage()` in `BrowserActivity` and `WebAppActivity` (debug builds → `[OSIRIS-JS]` Logcat tag; track counts in `Diag.kt`).~~ (`d29ef9a`)
+5. ~~Add a lightweight `Diag.kt` helper (zero external SDK / APK bloat) and replace silent swallows in critical paths:~~ (`8681b2a`)
+   - `adblock/Adblock.kt` (`adblock-resources.json` load + `useResources` JNI + deserialize → `0L` + popup rules + `cspBlocked`)
+   - `Downloads.kt` (`Bridge.fail()` error message logging)
+   - `ext/Extensions.kt` (malformed WebMessage JSON & Stylus compile failure)
+6. ~~Add a minimal **Diagnostics / Health** readout (**Settings → Diagnostics**: engine handle, status, resource count, popup rules, CSP-blocked count, app/JS error counts, recent events).~~ (`c5a6ad7`)
 
 ### Phase 3 — Lock in Kotlin & UI standards (with baseline)
 7. Add **Detekt** to Gradle with `detektBaseline` (`SwallowedException`, `TooGenericExceptionCaught`, `NotImplementedDeclaration`) so new violations fail CI without blocking on legacy code.

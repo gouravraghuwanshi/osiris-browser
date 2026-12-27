@@ -102,3 +102,13 @@ Top warning categories: `RequiresFeature` (36, mostly WebViewCompat/MULTI_PROFIL
 guards), `ClickableViewAccessibility` (18), `ObsoleteSdkInt` (8),
 `UnusedResources` (7), `ViewConstructor` (5), `StaticFieldLeak` (4),
 `WebViewClientOnReceivedSslError` (2), `DefaultLocale` (2).
+
+## Status update (2026-12-27, `fix/audit-gate-green`)
+
+Phases 1 & 2 of `docs/CODE-HEALTH-PLAN.md` resolved the blocking gates on `fix/audit-gate-green`:
+
+- `sh tools/audit.sh` → **OK (0 fail, 39 warn, 11 info)** — `AppFocusBridge.tapEdit()` added (`822d7d9`), clearing both the `FOCUS` FAIL and the dead `focus()` WARN.
+- `./gradlew testDebugUnitTest lintDebug assembleDebug` → **BUILD SUCCESSFUL** — all 4 `NewApi` lint errors fixed (`cdf09f9`).
+- `.github/workflows/audit.yml` now includes `cargo clippy -- -D warnings` and a non-blocking `semgrep` job (`850af59`).
+- `Diag.kt` + `WebChromeClient.onConsoleMessage()` capture JS errors (`d29ef9a`); silent swallows in `Adblock.kt`, `Downloads.kt`, and `Extensions.kt` report to `Diag` (`8681b2a`); **Settings → Diagnostics** surfaces live health & recent events (`c5a6ad7`).
+- App-wide ratio is now **223** swallow-style sites vs **9** `Log.*` calls (critical paths routed through `Diag.report`).
