@@ -81,6 +81,7 @@ object WebViewSetup {
     val BLOCKED_NAV_SCHEMES = setOf("file", "data", "javascript", "vbscript", "content", "blob", "about", "orion")
 
     fun sslCertSha256(error: android.net.http.SslError): String = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@runCatching "no-cert"
         val cert = error.certificate?.x509Certificate ?: return@runCatching "no-cert"
         java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }
     }.getOrDefault("no-cert")
