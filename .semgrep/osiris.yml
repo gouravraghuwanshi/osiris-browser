@@ -1,14 +1,14 @@
 # OSIRIS custom Semgrep rules (detect-only phase: WARNING severity, non-blocking).
-# The blocking gate is tools/audit.py; these rules surface the same patterns
-# inline in PRs / IDEs. Run: semgrep --config .semgrep/osiris.yml app/src/main
+# The blocking gates are tools/audit.py + Detekt (with baseline) + lintDebug.
+# Run: semgrep --config .semgrep/osiris.yml app/src/main
 rules:
   - id: osiris-silent-get-or-null-return
     languages: [kotlin]
     severity: WARNING
     message: >-
       Silent swallow: runCatching/getOrNull falling through to `return` hides
-      load failures (e.g. adblock resources) with no log or status. Log or
-      surface via setStatus before returning.
+      load failures (e.g. adblock resources) with no log or status. Log via
+      Diag.report(...) or surface via setStatus before returning.
     pattern-either:
       - pattern: "$X.getOrNull() ?: return"
       - pattern: "$X.getOrNull() ?: return $Y"
@@ -22,3 +22,46 @@ rules:
       @JavascriptInterface method). Prefer an existence guard
       (bridge.method && bridge.method(...)) so absence is visible in audit.
     pattern: catch (_) { }
+
+  - id: osiris-eval-js-null-callback
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      evaluateJavascript(..., null) discards any JS return value or error.
+      In critical paths (adblock, scripts, downloads, extensions), pass a
+      callback or route failures through Diag.report(...).
+    paths:
+      include:
+        - "**/adblock/**"
+        - "**/ext/**"
+        - "**/Downloads.kt"
+        - "**/PageScripts.kt"
+    pattern: "$W.evaluateJavascript($JS, null)"
+
+  - id: osiris-ui-raw-color-parse
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Avoid hardcoded Color.parseColor(...) in UI code; use Kit.kt / Palette
+      theme tokens so Black and White themes stay consistent.
+    paths:
+      include:
+        - "**/ui/**"
+      exclude:
+        - "**/Kit.kt"
+        - "**/Palette.kt"
+    pattern: Color.parseColor(...)
+
+  - id: osiris-ui-direct-elevation
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Direct elevation in UI code creates unwanted shadows in White theme
+      (especially on API 28+). Keep shadow policy centralized in Kit.kt / Island.kt.
+    paths:
+      include:
+        - "**/ui/**"
+      exclude:
+        - "**/Kit.kt"
+        - "**/Island.kt"
+    pattern: elevation = $V
