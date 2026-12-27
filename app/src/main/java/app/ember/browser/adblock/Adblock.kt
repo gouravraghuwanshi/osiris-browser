@@ -9,6 +9,7 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import app.ember.browser.Diag
 import app.ember.browser.UserClient
 import app.ember.browser.data.Prefs
 import org.json.JSONObject
@@ -71,8 +72,13 @@ object Adblock {
             val dat = File(dir, "engine-v$ENGINE_FORMAT.dat")
             if (dat.exists()) {
                 val t = System.nanoTime()
-                val h = runCatching { AdblockNative.deserialize(dat.readBytes()) }.getOrDefault(0L)
-                if (h != 0L) {
+                val h = runCatching { AdblockNative.deserialize(dat.readBytes()) }
+                    .onFailure { Diag.report("adblock", "Engine cache deserialize threw", it) }
+                    .getOrDefault(0L)
+                if (h == 0L) {
+                    Diag.adblockLastError = "Cached engine failed to deserialize; rebuilding"
+                    Diag.report("adblock", "Cached engine deserialize returned 0; rebuilding")
+                } else {
                     addResources(h)
                     swap(h)
                     setStatus("Ready (loaded in ${(System.nanoTime() - t) / 1_000_000} ms)")
@@ -81,6 +87,8 @@ object Adblock {
             val popFile = File(dir, POPUPS_FILE)
             if (popFile.exists()) {
                 runCatching { popupBlocker = PopupBlocker.compile(popFile.readLines()) }
+                    .onSuccess { Diag.adblockPopupRuleCount.set(popupBlocker.ruleCount) }
+                    .onFailure { Diag.report("adblock", "Failed to load cached popup rules", it) }
             }
             if (handle == 0L || !popFile.exists() || System.currentTimeMillis() - Prefs.listsUpdatedAt > UPDATE_EVERY_MS || Prefs.listsKey != listsKey()) {
                 updateNow()
@@ -117,11 +125,14 @@ object Adblock {
         texts.clear()
         val ms = (System.nanoTime() - t) / 1_000_000
         if (h == 0L) {
+            Diag.adblockLastError = "Failed to build adblock engine from ${texts.size} lists"
+            Diag.report("adblock", Diag.adblockLastError!!)
             setStatus(if (ready) "Update failed, keeping active engine" else "Failed to build adblock engine")
             return
         }
         writeAtomicText(File(dir, POPUPS_FILE), popupLines.joinToString("\n"))
         popupBlocker = newPopups
+        Diag.adblockPopupRuleCount.set(newPopups.ruleCount)
         Log.i(TAG, "popup rules: ${newPopups.ruleCount}")
         runCatching {
             val bytes = AdblockNative.serialize(h)
@@ -210,8 +221,26 @@ object Adblock {
 
     /** uBO's scriptlets and redirect stubs (assets/adblock-resources.json, see tools/gen-resources.mjs). */
     private fun addResources(h: Long) {
-        val json = runCatching { app.assets.open("adblock-resources.json").bufferedReader().use { it.readText() } }.getOrNull() ?: return
-        val n = AdblockNative.useResources(h, json)
+        val json = runCatching { app.assets.open("adblock-resources.json").bufferedReader().use { it.readText() } }
+            .onFailure {
+                Diag.adblockResourceCount.set(0)
+                Diag.adblockLastError = "adblock-resources.json failed to open"
+                Diag.report("adblock", "Failed to read assets/adblock-resources.json", it)
+            }.getOrNull() ?: return
+        val n = runCatching { AdblockNative.useResources(h, json) }
+            .onFailure {
+                Diag.adblockResourceCount.set(0)
+                Diag.adblockLastError = "useResources JNI failed"
+                Diag.report("adblock", "AdblockNative.useResources failed", it)
+            }.getOrDefault(0)
+        Diag.adblockResourceCount.set(n)
+        if (n <= 0) {
+            Diag.adblockLastError = "Adblock loaded 0 resources/scriptlets"
+            Diag.report("adblock", "AdblockNative.useResources loaded $n resources")
+        } else {
+            Diag.adblockLastError = null
+            Diag.note("adblock", "resources loaded: $n")
+        }
         Log.i(TAG, "resources: $n")
     }
 
@@ -383,7 +412,11 @@ object Adblock {
 
         @JavascriptInterface
         fun cspBlocked(url: String) {
-            if (docStart) onCsp(url)
+            if (docStart) {
+                Diag.cspBlockedCount.incrementAndGet()
+                Diag.note("csp", "scriptlet CSP-blocked: ${originOf(url) ?: "unknown"}")
+                onCsp(url)
+            }
         }
 
         @JavascriptInterface

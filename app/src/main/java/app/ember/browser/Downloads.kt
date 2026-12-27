@@ -377,6 +377,7 @@ class Downloads(private val activity: Activity, private val ui: Ui) {
                 dropLocked()
                 val d = onBlobDone; onBlobDone = null; d
             }
+            Diag.report("download", "blob download failed: ${msg.take(180)}")
             uiPost { done?.invoke(); ui.downloadState(null, 0f, "", false); ui.say("Download failed") }
         }
     }

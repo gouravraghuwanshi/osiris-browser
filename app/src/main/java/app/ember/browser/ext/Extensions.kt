@@ -694,7 +694,9 @@ object Extensions {
     ) = WebViewCompat.WebMessageListener { view, msg, sourceOrigin, isMainFrame, replyProxy ->
         if (msg.type != androidx.webkit.WebMessageCompat.TYPE_STRING) return@WebMessageListener
         val raw = msg.data ?: return@WebMessageListener
-        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@WebMessageListener
+        val obj = runCatching { JSONObject(raw) }
+            .onFailure { app.ember.browser.Diag.report("ext", "Malformed WebMessage JSON from extension", it) }
+            .getOrNull() ?: return@WebMessageListener
         val callId = obj.optLong("id", 0L)
         val sec = obj.optString("sec", "")
         val op = obj.optString("op", "")
@@ -1041,7 +1043,9 @@ object Extensions {
         if (!::appCtx.isInitialized || !compilingStylus.add(id)) return
         rpcIo.execute {
             try {
-                val css = runCatching { UserCss.compileStylusBlocking(appCtx, rawBody) }.getOrNull() ?: return@execute
+                val css = runCatching { UserCss.compileStylusBlocking(appCtx, rawBody) }
+                    .onFailure { app.ember.browser.Diag.report("ext", "Stylus compile failed for ${ext.row.id}", it) }
+                    .getOrNull() ?: return@execute
                 if (dir.exists()) {
                     runCatching { File(dir, "compiled.css").writeText(css) }
                         .onSuccess { main.post { onStylusCompiled?.invoke(id) } }
