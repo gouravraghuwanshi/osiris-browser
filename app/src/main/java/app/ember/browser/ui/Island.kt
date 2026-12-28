@@ -1,5 +1,7 @@
 package app.ember.browser.ui
 
+import app.ember.browser.PillPull
+
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -107,6 +109,7 @@ interface IslandHost {
     /** Quick actions' text size stepper: -1 smaller, +1 bigger, 0 back to 100%. Returns the new size. */
     fun islandTextSize(step: Int): Int
     /** Optional swipe-up-and-hold Space fan hooks (default no-ops). */
+    fun islandWalletPreview(progress: Float, ready: Boolean) {}
     fun islandCanSpaceFan(): Boolean = false
     fun islandSpaceFanStart(fingerRawX: Float, fingerRawY: Float): Boolean = false
     fun islandSpaceFanMove(rawX: Float, rawY: Float) {}
@@ -1046,6 +1049,17 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var navTouch = false; private var navCrossedDir = 0; private var navHoldFired = false
     private var fanArmed = false; private var fanActive = false
+    private var pullCancelled = false
+
+    fun cancelPullFeedback() {
+        main.removeCallbacks(longPress)
+        main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
+        fanArmed = false
+        if (fanActive) host.islandSpaceFanEnd(fanLastX, fanLastY, true)
+        fanActive = false
+        host.islandWalletPreview(0f, false)
+        pullCancelled = true
+    }
     private var fanAnchorX = 0f; private var fanAnchorY = 0f
     private var fanLastX = 0f; private var fanLastY = 0f
     private var vt: VelocityTracker? = null
@@ -1352,6 +1366,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         main.removeCallbacks(longPress); main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
         if (host.islandSpaceFanStart(fanLastX, fanLastY)) {
             fanActive = true
+            host.islandWalletPreview(0f, false)
             brL.hot = false; brR.hot = false
             host.islandSpaceFanMove(fanLastX, fanLastY)
         }
@@ -1359,7 +1374,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private val fanDwell = Runnable { fanFire() }
     /** Fast upward flicks cross the detent in <100ms: re-check after 110ms so a flick that
      *  releases first still opens Wallet instead of the fan. */
-    private val fanDetentCheck = Runnable { fanFire() }
+    private val fanDetentCheck = Runnable { if (sy - fanLastY > dp(72f)) fanFire() }
     private fun fanUpVelocity(): Float {
         vt?.computeCurrentVelocity(1000)
         return vt?.yVelocity ?: 0f
@@ -1390,7 +1405,8 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = e.getPointerId(0)
                 sx = e.rawX; sy = e.rawY; moved = false; crossed = false; dragAxis = 0
-                fanArmed = false; fanActive = false
+                cancelPullFeedback()
+                pullCancelled = false
                 removeCallbacks(neckFollow); neckFollowTicks = 0
                 fanAnchorX = e.rawX; fanAnchorY = e.rawY
                 fanLastX = e.rawX; fanLastY = e.rawY
@@ -1465,6 +1481,12 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                 vt?.addMovement(e)
                 val prevFanX = fanLastX
                 fanLastX = curX; fanLastY = curY
+                if (pullCancelled) return
+                if ((fanActive || fanArmed) && PillPull.retreat((sy - curY) / dp(1f))) {
+                    cancelPullFeedback()
+                    resetJelly(0f, 0f)
+                    return
+                }
                 if (fanActive) {
                     // Keep the pill alive while selecting: stretch further up with the pull
                     // (taller rubber-band limit) and the jelly dome follows the finger
@@ -1510,14 +1532,16 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                     brL.hot = false; brR.hot = false
                     applyJellyVertical(dy)
                     val canFan = takeover == null && (face == Face.IDLE || face == Face.MINI || face == Face.MEDIA) && host.islandCanSpaceFan()
-                    if (canFan && dy < -dp(72f) && fanUpVelocity() > -dp(360f)) {
+                    val up = -dy / dp(1f)
+                    val speed = if (canFan && up > 10f) -fanUpVelocity() / dp(1f) else 0f
+                    host.islandWalletPreview(if (canFan) PillPull.progress(up) else 0f, PillPull.wallet(up, speed))
+                    if (canFan && PillPull.detent(up, speed)) {
                         // Pull-through detent: slow deliberate pull fires immediately, no freeze needed.
                         fanArmed = true
                         fanFire()
                     } else if (canFan && dy < -dp(30f)) {
                         if (!fanArmed) {
                             fanArmed = true
-                            Haptics.tick(card)
                             main.removeCallbacks(fanDwell)
                             main.postDelayed(fanDwell, 150)
                         }
@@ -1526,7 +1550,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                             main.removeCallbacks(fanDetentCheck)
                             main.postDelayed(fanDetentCheck, 110)
                         }
-                    } else if (fanArmed && dy > -dp(20f)) {
+                    } else if (fanArmed) {
                         fanArmed = false; main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
                     }
                 }
@@ -1535,6 +1559,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                 val pIdx = if (activePointerId != MotionEvent.INVALID_POINTER_ID) e.findPointerIndex(activePointerId) else 0
                 val (endX, endY) = if (pIdx >= 0) pointerRawXY(e, pIdx) else (fanLastX to fanLastY)
                 activePointerId = MotionEvent.INVALID_POINTER_ID
+                host.islandWalletPreview(0f, false)
                 if (navTouch) {
                     main.removeCallbacks(navHold)
                     navTouch = false
@@ -1553,16 +1578,18 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                 }
                 main.removeCallbacks(longPress)
                 main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
+                if (fanArmed && PillPull.retreat((sy - endY) / dp(1f))) pullCancelled = true
                 fanArmed = false
                 dragAxis = 0
                 vt?.addMovement(e); vt?.computeCurrentVelocity(1000)
                 val vx = vt?.xVelocity ?: 0f; val vy = vt?.yVelocity ?: 0f
                 vt?.recycle(); vt = null
                 resetJelly(vx, vy)
+                if (pullCancelled) return
                 if (fanActive) {
                     fanActive = false
                     brL.hot = false; brR.hot = false
-                    host.islandSpaceFanEnd(endX, endY, e.actionMasked == MotionEvent.ACTION_CANCEL)
+                    host.islandSpaceFanEnd(endX, endY, e.actionMasked == MotionEvent.ACTION_CANCEL || PillPull.retreat((sy - endY) / dp(1f)))
                     return
                 }
                 val dx = endX - sx; val dy = endY - sy
@@ -1594,7 +1621,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                         main.postDelayed({ brL.hot = false; brR.hot = false }, 350)
                         host.islandSwipeTab(dir)
                     }
-                    dy < -dp(40f) || (vy < -fling && dy < -dp(16f)) -> {
+                    PillPull.wallet(-dy / dp(1f), -vy / dp(1f)) -> {
                         brL.hot = false; brR.hot = false; Haptics.open(card); host.islandOpenTabs()
                     }
                     dy > dp(40f) || (vy > fling && dy > dp(16f)) -> {
@@ -2017,7 +2044,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         vt?.recycle(); vt = null
         activePointerId = MotionEvent.INVALID_POINTER_ID
         moved = false; crossed = false; dragAxis = 0
-        fanArmed = false; fanActive = false; navTouch = false; navHoldFired = false; navCrossedDir = 0
+        cancelPullFeedback(); navTouch = false; navHoldFired = false; navCrossedDir = 0
         brL.hot = false; brR.hot = false
         card.spring(Spring.SCALE_X, 1f, 480f, 0.72f)
         card.spring(Spring.SCALE_Y, 1f, 480f, 0.72f)
@@ -2548,6 +2575,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         stopJellyImmediately()
+        cancelPullFeedback()
         pendingCmd = null
         menuCopyReset?.let { main.removeCallbacks(it); menuCopyReset = null }
         main.removeCallbacks(fanDwell)

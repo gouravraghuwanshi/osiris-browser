@@ -497,6 +497,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         super.onPause()
         activityResumed = false
         if (!isChangingConfigurations) holdMedia(true)
+        island.cancelPullFeedback()
         spaceFan.dismiss()
         current?.let { captureThumb(it) }
         saveTabs()
@@ -1164,10 +1165,46 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         }
     }
 
+    private var pullPreview: FrameLayout? = null
+    private val pullAnchor = IntArray(2)
+    private val pullRoot = IntArray(2)
+
+    override fun islandWalletPreview(progress: Float, ready: Boolean) {
+        if (progress <= 0f || !activityResumed || !islandCanSpaceFan()) {
+            pullPreview?.visibility = View.GONE
+            return
+        }
+        val stack = pullPreview ?: FrameLayout(this).also { box ->
+            val colors = Kit.Colors(this)
+            box.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            repeat(2) { i ->
+                val back = View(this).apply { background = app.ember.browser.ui.rounded(if (i == 0) colors.soft else colors.raised, dp(16).toFloat()) }
+                box.addView(back, FrameLayout.LayoutParams(dp(164 + i * 20), dp(32), Gravity.CENTER_HORIZONTAL))
+            }
+            box.addView(Kit.text(this, "Wallet", 14f, colors.ink, Kit.BOLD).apply {
+                gravity = Gravity.CENTER
+                background = app.ember.browser.ui.rounded(colors.card, dp(18).toFloat())
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+            root.addView(box, root.indexOfChild(island), FrameLayout.LayoutParams(dp(210), -2, Gravity.CENTER_HORIZONTAL))
+            pullPreview = box
+        }
+        stack.visibility = View.VISIBLE
+        island.card.getLocationInWindow(pullAnchor)
+        root.getLocationInWindow(pullRoot)
+        stack.translationY = (pullAnchor[1] - pullRoot[1] - dp(96) - progress * dp(24)).coerceAtLeast(insetTop.toFloat())
+        stack.alpha = (progress * 2.5f).coerceAtMost(1f)
+        stack.getChildAt(0).translationY = dp(18) * (1f - progress)
+        stack.getChildAt(1).translationY = dp(18) * (1f - progress / 2f)
+        val label = stack.getChildAt(2) as android.widget.TextView
+        val hint = if (ready) "Release for Wallet" else "Pull up for Wallet"
+        if (label.text != hint) label.text = hint
+    }
+
     override fun islandCanSpaceFan(): Boolean = peek == null && !wallet.showing
 
     override fun islandSpaceFanStart(fingerRawX: Float, fingerRawY: Float): Boolean {
-        if (peek != null || wallet.showing) return false
+        if (!activityResumed || peek != null || wallet.showing) return false
         val t = current
         val mode = SpaceFanMath.fanModeFor(
             isHome = t?.isHome == true,
