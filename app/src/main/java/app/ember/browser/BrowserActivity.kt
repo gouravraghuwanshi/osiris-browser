@@ -362,8 +362,12 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         }
         if (current == null) select(spaceTabs().lastOrNull() ?: tabs.last())
         Updater.schedule(this)
-        introOpen = Prefs.seenVersion.isEmpty() // maybe a fresh install: hold the notification ask for the intro
-        main.postDelayed({ whatsNew() }, 900)
+        introOpen = !Prefs.navigationChosen || Prefs.seenVersion.isEmpty()
+        main.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                if (Prefs.navigationChosen) whatsNew() else chooseNavigation { whatsNew() }
+            }
+        }, 900)
         if (System.currentTimeMillis() - Prefs.lastUpdateCheck > 6 * 3600_000L) checkForUpdate(interactive = false)
     }
 
@@ -480,6 +484,30 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
 
     /** Refresh pill swipe-bracket visibility live after toggling pill gestures. */
     fun applyPillGestures() = island.refreshGestureSetting()
+
+    private var pendingNavigationIntro = false
+    private var choosingNavigation = false
+    fun chooseNavigation(done: () -> Unit) {
+        if (choosingNavigation) { pendingNavigationIntro = true; return }
+        choosingNavigation = true
+        val picker = Sheet(this, "Choose navigation", "Change this anytime in Settings → Navigation.")
+        fun choose(easy: Boolean) {
+            Prefs.easyNavigation = easy
+            island.refreshNavigation()
+            updateIsland()
+            updateLift()
+            picker.dismiss()
+        }
+        picker.add(app.ember.browser.ui.navigationChoice(this, false) { choose(false) })
+        picker.add(app.ember.browser.ui.navigationChoice(this, true) { choose(true) })
+        picker.onDismiss {
+            choosingNavigation = false
+            if (!isFinishing && !isDestroyed) {
+                done()
+                if (pendingNavigationIntro) { pendingNavigationIntro = false; whatsNew() }
+            }
+        }.show()
+    }
 
     /** Android is short of memory: put every tab but the one on screen (and playing media) to sleep. */
     override fun onTrimMemory(level: Int) {
@@ -696,6 +724,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             lp.bottomMargin = m; lp.leftMargin = left; lp.rightMargin = right
             island.layoutParams = lp
         }
+        island.setDockWindow(root.width - left - right)
         island.setAvailableHeight(root.height - top - m - dp(16))
         if (::bottomStrip.isInitialized && barInsetAnim == null) {
             val stripH = if (!imeOpen && barInsetPx > 0) nav + barInsetPx else 0
@@ -740,7 +769,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         swipe.isEnabled = !t.isHome && t.internal == null && !isPdf
         if (t.isHome) island.setSite(if (logo != null) 0xFFFFFFFF.toInt() else e.color, e.letter, logo, line, t.incognito)
         else if (t.internal != null) island.setSite(0xFF2C2C2E.toInt(), "O", internalIcon(t.internal!!), line, false)
-        else island.setSite(t.color, t.letter, t.favicon, line, t.incognito, t.art)
+        else island.setSite(t.color, t.letter, t.favicon, line, t.incognito, t.art, t.host)
         suggestions.ink = island.ink; suggestions.soft = island.soft
         if (curSpaceTabs.size > 1) {
             val i = curSpaceTabs.indexOf(t).coerceAtLeast(0)
@@ -1563,6 +1592,19 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         wallet.dismiss { openTab(url, parent = null) }
     }
     override fun walletRemoveSaved(url: String) { Prefs.readLater = Prefs.readLater.filter { it.first != url } }
+    override fun walletShortcut(command: String) {
+        wallet.dismiss { islandCommand(command) }
+    }
+
+    override fun walletMore(saved: Boolean, openSaved: () -> Unit) {
+        val menu = Sheet(this, "Tab actions")
+        if (saved) menu.option("Saved pages", icon = R.drawable.ic_bookmark) { openSaved() }
+        menu.option("Manage Spaces", icon = R.drawable.ic_tabs) { walletManageSpaces() }
+        menu.option("Quick Actions", icon = R.drawable.ic_more) { wallet.dismiss { islandOpenActions() } }
+        menu.option("Done") { wallet.dismiss() }
+        menu.show()
+    }
+
     override fun walletNew(incognito: Boolean) { wallet.dismiss { newTab(incognito) } }
 
     /**
@@ -2028,7 +2070,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         Prefs.seenGestures = seededSet
         Prefs.seenVersion = v
 
-        if (!isFresh && introOpen) { introOpen = false; askNotifications() }
+        if ((!isFresh || Prefs.easyNavigation) && introOpen) { introOpen = false; askNotifications() }
         if (isFinishing || isDestroyed) return
         if (priorSeen == v) {
             if (GestureGuide.pendingSteps(Prefs.seenGestures).isNotEmpty()) {
@@ -2064,6 +2106,11 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     }
 
     private fun maybeShowGestureGuide(replayAll: Boolean = false) {
+        if (Prefs.easyNavigation) {
+            pendingGestureGuide = false
+            pendingGuideFromIntro = false
+            return
+        }
         if (!canShowGestureGuide()) {
             if (!replayAll && pendingGuideFromIntro && introOpen) {
                 // Keep intro notification prompt from being stuck forever if launched directly into PDF/Incognito.
@@ -2252,7 +2299,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     private fun onScrollDelta(t: Tab, w: WebView, y: Int, dy: Int, p: Float) {
         if (t !== current || t.isHome) return
         island.setReadProgress(p)
-        if (island.face.big || !Prefs.shrinkWhileReading) return
+        if (island.face.big || Prefs.easyNavigation || !Prefs.shrinkWhileReading) return
         val atBottom = p >= 0.985f
         val now = SystemClock.uptimeMillis()
         // Always expand promptly at the very top or bottom of a page, even during load/cooldown.
@@ -3238,9 +3285,10 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             customView == null &&
             !island.isReading &&
             (Prefs.liftFor(t.host) ?: Prefs.liftPage)
-        // Keep the reserved strip compact & balanced around the 38dp pill (12dp bottom + 10dp top = 60dp).
-        val want = if (on) dp(60) else 0
-        if (on == liftOn) {
+        // Keep 12dp below and 10dp above either dock.
+        val clearance = dp(app.ember.browser.ui.NavigationLayout.clearance(Prefs.easyNavigation))
+        val want = if (on) clearance else 0
+        if (on == liftOn && (!on || barInsetPx == want)) {
             main.removeCallbacks(liftRetry)
             updateBottomStripColor(liftOn)
             return
@@ -3258,7 +3306,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         updateBottomStripColor(on)
         barInsetAnim?.cancel()
         barInsetAnim = null
-        val stripH = insetNav + dp(60)
+        val stripH = insetNav + clearance
         if (!::bottomStrip.isInitialized || stripH <= 0) {
             if (::bottomStrip.isInitialized) bottomStrip.translationY = 0f
             barInsetPx = want

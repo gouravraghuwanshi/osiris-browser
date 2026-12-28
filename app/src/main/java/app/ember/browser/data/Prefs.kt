@@ -134,6 +134,12 @@ object Prefs {
         set(v) = p.edit().putBoolean("homeOnStart", v).apply()
 
     /** The version whose "What's new" was last shown ("" = never: a fresh install skips it). */
+    // An absent key is the first launch after installing or upgrading to dual navigation.
+    val navigationChosen get() = p.contains("easyNavigation")
+    var easyNavigation: Boolean
+        get() = p.getBoolean("easyNavigation", false)
+        set(v) = p.edit().putBoolean("easyNavigation", v).apply()
+
     var seenVersion: String
         get() = p.getString("seenVersion", "") ?: ""
         set(v) = p.edit().putString("seenVersion", v).apply()
