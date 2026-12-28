@@ -45,6 +45,54 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
     private lateinit var bigTitle: TextView
     private lateinit var smallTitle: TextView
     private var group: LinearLayout? = null
+    private lateinit var search: EditText
+    private lateinit var results: LinearLayout
+    private val entries = mutableListOf<Setting>()
+    private data class Setting(val title: String, val value: String?, val row: View)
+
+    private fun showMatches() {
+        val query = search.text.toString()
+        results.removeAllViews()
+        for (i in col.indexOfChild(results) + 1 until col.childCount) {
+            col.getChildAt(i).visibility = if (query.isBlank()) View.VISIBLE else View.GONE
+        }
+        if (query.isBlank()) return
+        for (entry in entries.filter { SettingsSearch.matches(query, it.title, it.value) }) {
+            val label = listOfNotNull(entry.title, entry.value).joinToString(" · ")
+            results.addView(Kit.text(this, label, 16f, c.ink, lines = Int.MAX_VALUE).apply {
+                minimumHeight = dpi(52f); gravity = Gravity.CENTER_VERTICAL
+                setPadding(dpi(18f), dpi(12f), dpi(18f), dpi(12f))
+                foreground = rippleRounded(this@SettingsScreen, c)
+                setOnClickListener {
+                    act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                        .hideSoftInputFromWindow(search.windowToken, 0)
+                    search.clearFocus()
+                    search.setText("")
+                    col.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                            v.removeOnLayoutChangeListener(this)
+                            highlight(entry)
+                        }
+                    })
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        if (results.childCount == 0) results.addView(Kit.text(this, "No settings found", 16f, c.soft, lines = 2).apply {
+            setPadding(dpi(18f), dpi(16f), dpi(18f), dpi(16f))
+        })
+    }
+
+    private fun highlight(entry: Setting) {
+        val row = entry.row
+        if (!row.isAttachedToWindow) return
+        val bounds = android.graphics.Rect()
+        row.getDrawingRect(bounds)
+        col.offsetDescendantRectToMyCoords(row, bounds)
+        scroll.scrollTo(0, (bounds.top - dpi(84f)).coerceAtLeast(0))
+        row.setBackgroundColor(c.raised)
+        row.postDelayed({ row.background = null }, 1600)
+        row.announceForAccessibility(entry.title)
+    }
     private var insetTop = 0
     private var visible = false
     private var shownOnce = false
@@ -57,7 +105,7 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
         c = Kit.Colors(this)
         val frame = FrameLayout(this).apply { background = c.background() }
         scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true }
         scroll.addView(col)
         frame.addView(scroll)
         // small title that fades in once the big one scrolls away (One UI's collapsing header)
@@ -89,6 +137,8 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
 
     private fun build() {
         val y = scroll.scrollY
+        val refocus = ::search.isInitialized && search.hasFocus()
+        entries.clear()
         col.removeAllViews()
         // One UI: the title sits low, so the top of the screen is empty and easy to reach
         bigTitle = Kit.text(this, "Settings", 30f, c.ink, Kit.FUNKY).apply { letterSpacing = -0.01f; Kit.skyText(this) }
@@ -97,19 +147,34 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
             marginStart = dpi(26f); bottomMargin = dpi(14f)
         })
 
+        if (!::search.isInitialized) {
+            search = Kit.editText(this, hint = "Search settings", color = c.ink, hintColor = c.soft).apply {
+                minimumHeight = dpi(52f); background = rounded(c.card, dp(26f))
+                setPadding(dpi(20f), dpi(10f), dpi(20f), dpi(10f))
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                    override fun afterTextChanged(s: android.text.Editable?) { showMatches() }
+                })
+            }
+        }
+        col.addView(search, LinearLayout.LayoutParams(-1, -2).apply { marginStart = dpi(14f); marginEnd = dpi(14f) })
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = rounded(c.card, dp(24f)) }
+        col.addView(results, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dpi(14f), dpi(8f), dpi(14f), 0) })
+
         section()
         row(R.drawable.ic_palette, "Theme", Prefs.theme.label) { pickTheme() }
         toggle(R.drawable.ic_reader, "Shrink while reading", Prefs.shrinkWhileReading) { Prefs.shrinkWhileReading = it }
         toggle(R.drawable.ic_lift_up, "Lift page above pill", Prefs.liftPage) { Prefs.liftPage = it; (act as? app.ember.browser.BrowserActivity)?.applyLift() }
         toggle(R.drawable.ic_sparkles, "Pill swipe gestures", Prefs.pillGestures) { Prefs.pillGestures = it; (act as? BrowserActivity)?.applyPillGestures() }
-        toggle(R.drawable.ic_play, "Background play & video popup", Prefs.mediaPopup) { Prefs.mediaPopup = it }
+        toggle(R.drawable.ic_play, "Background playback", Prefs.mediaPopup) { Prefs.mediaPopup = it }
         toggle(R.drawable.ic_moon, "Dark pages", Prefs.darkPages) { Prefs.darkPages = it; (act as? app.ember.browser.BrowserActivity)?.applyDarkPagesAll() }
         toggle(R.drawable.ic_fullscreen, "Full screen", Prefs.fullscreen) { Prefs.fullscreen = it; (act as? app.ember.browser.BrowserActivity)?.applyFullscreen() }
 
         section()
         row(R.drawable.ic_search, "Search engine", Prefs.searchEngine.label) { pickEngine() }
         toggle(R.drawable.ic_sparkles, "Search suggestions", Prefs.searchSuggestions) { Prefs.searchSuggestions = it }
-        row(R.drawable.ic_phone, "User client", UserClient.Preset.fromId(Prefs.userClientId).label) {
+        row(R.drawable.ic_phone, "User agent", UserClient.Preset.fromId(Prefs.userClientId).label) {
             UserClient.openPickerSheet(act, null) { _, _ ->
                 build()
                 (act as? BrowserActivity)?.applyGlobalUserClient()
@@ -144,6 +209,8 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
             Kit.pressable(this)
             setOnClickListener { Haptics.tap(it); Changelog.show(act) }
         }, LinearLayout.LayoutParams(-1, -2))
+        showMatches()
+        if (refocus) search.requestFocus()
         scroll.post { scroll.scrollTo(0, y) }
     }
 
@@ -317,7 +384,7 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
         col.addView(group, LinearLayout.LayoutParams(-1, -2).apply { marginStart = dpi(14f); marginEnd = dpi(14f); topMargin = dpi(14f) })
     }
 
-    private fun baseRow(icon: Int, title: String): LinearLayout {
+    private fun baseRow(icon: Int, title: String, value: String? = null): LinearLayout {
         val g = group!!
         if (g.childCount > 0) g.addView(View(this).apply { setBackgroundColor(c.line) },
             LinearLayout.LayoutParams(-1, dpi(1f)).apply { marginStart = dpi(72f); marginEnd = dpi(18f) })
@@ -328,17 +395,21 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
         }
         // Orion's tiles: one quiet graphite, the Now Bar's wide shape; colour is saved for content
         r.addView(Kit.tile(this, icon, c.raised, 30f, 8f, c.ink), LinearLayout.LayoutParams(dpi(40f), dpi(30f)))
-        r.addView(Kit.text(this, title, 16.5f, c.ink, Kit.MEDIUM).apply { setPadding(dpi(16f), 0, dpi(8f), 0) },
-            LinearLayout.LayoutParams(0, -2, 1f))
+        val subtitle = if (title == "Background playback") "Keep audio playing in the background and show the video popup" else value
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(4f), dpi(8f), dpi(4f))
+            addView(Kit.text(context, title, 16.5f, c.ink, Kit.MEDIUM, lines = Int.MAX_VALUE))
+            if (!subtitle.isNullOrBlank()) addView(Kit.text(context, subtitle, 14f, c.soft, lines = Int.MAX_VALUE))
+        }
+        r.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        entries += Setting(title, subtitle, r)
         g.addView(r)
         return r
     }
 
     private fun row(icon: Int, title: String, value: String?, onClick: () -> Unit) {
-        val r = baseRow(icon, title)
-        if (!value.isNullOrEmpty()) r.addView(Kit.text(this, value, 14.5f, c.soft).apply {
-            maxWidth = dpi(140f); setPadding(0, 0, dpi(6f), 0)
-        })
+        val r = baseRow(icon, title, value)
         r.addView(Kit.icon(this, R.drawable.ic_chevron_right, c.soft, 17f))
         r.setOnClickListener { Haptics.tap(it); onClick() }
     }
