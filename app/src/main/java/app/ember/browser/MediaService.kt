@@ -48,6 +48,7 @@ class MediaService : Service() {
 
         private var session: MediaSession? = null
         private var wakeLock: PowerManager.WakeLock? = null
+        private var buffering = false
 
         private var title = ""; private var site = ""; private var playing = false; private var art: Bitmap? = null
         private var positionMs = 0L
@@ -67,7 +68,7 @@ class MediaService : Service() {
         }
 
         private fun clearState() {
-            art = null; title = ""; site = ""; playing = false
+            art = null; title = ""; site = ""; playing = false; buffering = false
             positionMs = 0L; durationMs = 0L; playbackRate = 1f
             openIntent = null
         }
@@ -101,11 +102,13 @@ class MediaService : Service() {
             playbackRate: Float = this.playbackRate,
             owner: Controller? = null,
             contentIntent: PendingIntent? = null,
+            buffering: Boolean = false,
         ) {
             if (owner != null) {
                 activeController = WeakReference(owner)
                 openIntent = contentIntent
             }
+            this.buffering = playing && buffering
             this.title = title; this.site = site; this.playing = playing; this.art = art
             this.positionMs = positionMs.coerceAtLeast(0L)
             this.durationMs = durationMs.coerceAtLeast(0L)
@@ -155,6 +158,7 @@ class MediaService : Service() {
                 } else {
                     // Defer stop and state clear until onStartCommand() promotes to foreground (Android 12-15 rule).
                     playing = false
+                    buffering = false
                     stopRequested = true
                 }
             } else {
@@ -204,11 +208,16 @@ class MediaService : Service() {
                 PlaybackState.ACTION_SKIP_TO_PREVIOUS
             val actions = if (durationMs > 0L) baseActions or PlaybackState.ACTION_SEEK_TO else baseActions
             val pos = if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else PlaybackState.PLAYBACK_POSITION_UNKNOWN
-            val speed = if (playing) playbackRate else 0f
+            val state = when {
+                buffering -> PlaybackState.STATE_BUFFERING
+                playing -> PlaybackState.STATE_PLAYING
+                else -> PlaybackState.STATE_PAUSED
+            }
+            val speed = if (state == PlaybackState.STATE_PLAYING) playbackRate else 0f
             s.setPlaybackState(
                 PlaybackState.Builder()
                     .setActions(actions)
-                    .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, pos, speed)
+                    .setState(state, pos, speed)
                     .build(),
             )
         }
@@ -245,7 +254,7 @@ class MediaService : Service() {
             )
             return Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_osiris)
-                .setContentTitle(title).setContentText(site)
+                .setContentTitle(title).setContentText(if (buffering) "Buffering… $site" else site)
                 .setLargeIcon(art)
                 .setContentIntent(open)
                 .setShowWhen(false)

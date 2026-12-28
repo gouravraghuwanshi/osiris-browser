@@ -38,7 +38,12 @@
   var reportedPlaying = false;
   function reportState(playing, t) {
     reportedPlaying = !!playing;
-    bridge.state(playing, t);
+    bridge.state(playing, t, !!playing && stallReported);
+  }
+  function reportBuffering(m) {
+    stallReported = true;
+    sendProgress(true, m);
+    reportState(true, title());
   }
 
   // Android System WebView does not ship `navigator.mediaSession` or `MediaMetadata`.
@@ -148,7 +153,8 @@
   function sendArt() {
     try {
       var md = navigator.mediaSession && navigator.mediaSession.metadata;
-      if (!md || !md.artwork || !md.artwork.length || !bridge.art) return;
+      if (!md || !md.artwork || !md.artwork.length) { lastArtUrl = ''; return; }
+      if (!bridge.art) return;
       var best = pickBestArt(md.artwork);
       if (!best || !best.src) return;
       var url = new URL(best.src, location.href).href;
@@ -171,10 +177,8 @@
     if (stallTimer || stallReported || !m || m.paused || m.ended) return;
     stallTimer = setTimeout(function () {
       stallTimer = 0;
-      if (m === last && !m.paused && !m.ended && m.readyState < 3 && !stallReported) {
-        stallReported = true;
-        sendProgress(true, m);
-        reportState(false, title());
+      if (m === last && !m.paused && !m.ended && !m.muted && m.readyState < 3 && !stallReported) {
+        reportBuffering(m);
       }
     }, 1500);
   }
@@ -227,7 +231,8 @@
     timer = setInterval(function () {
       if (!anyPlaying()) {
         if (pauseTimer) return;
-        if (reportedPlaying && !stallReported) {
+        stallReported = false;
+        if (reportedPlaying) {
           var el = activeEl();
           if (el) sendProgress(true, el);
           reportState(false, title());
@@ -240,15 +245,13 @@
         if (Math.abs(m.currentTime - lastCt) > 0.05) {
           lastCt = m.currentTime;
           lastCtMovedAt = now;
-          if (stallReported) {
+          if (stallReported && m.readyState >= 3) {
             stallReported = false;
             reportState(true, title());
             sendProgress(true, m);
           }
         } else if (!stallReported && (m.readyState < 3 || (lastCtMovedAt > 0 && now - lastCtMovedAt >= 3500))) {
-          stallReported = true;
-          sendProgress(true, m);
-          reportState(false, title());
+          reportBuffering(m);
           return;
         } else if (stallReported) {
           // Stay quiet while stalled — don't spam MediaSessionService with frozen position.

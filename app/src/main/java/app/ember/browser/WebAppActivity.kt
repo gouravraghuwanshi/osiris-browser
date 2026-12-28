@@ -113,6 +113,11 @@ class WebAppActivity : Activity(), Downloads.Ui, MediaService.Controller {
     private var pendingPerm: Pair<PermissionRequest, Boolean>? = null
     private var pendingGeo: Triple<String, String, GeolocationPermissions.Callback>? = null
     private var mediaPlaying = false
+    private val buffering = BufferingWindow(main) {
+        mediaPlaying = false
+        mainWeb?.evaluateJavascript("window['${PageScripts.TOGGLE}h']&&window['${PageScripts.TOGGLE}h'](false)", null)
+        if (mediaStarted) pushMediaService()
+    }
     private var mediaStarted = false
     private var mediaTitle = ""
     private var mediaPosMs = 0L
@@ -712,6 +717,7 @@ class WebAppActivity : Activity(), Downloads.Ui, MediaService.Controller {
                 // Clear old track metadata immediately, but defer stopping MediaService (~5 s)
                 // so full-page track navigations don't trigger a background foreground-service restart.
                 if (mediaStarted) {
+                    buffering.set(false)
                     mediaPlaying = false
                     mediaTitle = ""
                     mediaArtUrl = ""
@@ -929,6 +935,7 @@ class WebAppActivity : Activity(), Downloads.Ui, MediaService.Controller {
 
     private fun resetMediaState() {
         main.removeCallbacks(mediaNavStop)
+        buffering.set(false)
         mediaPlaying = false
         mediaStarted = false
         mediaTitle = ""
@@ -947,12 +954,13 @@ class WebAppActivity : Activity(), Downloads.Ui, MediaService.Controller {
             return
         }
         // Never let a paused web app steal the notification from another active player.
-        if (!mediaPlaying && MediaService.isOwnedByOther(this)) return
+        if ((!mediaPlaying || buffering.active) && MediaService.isOwnedByOther(this)) return
         MediaService.update(
             c = this,
             title = mediaTitle.ifBlank { app.name },
             site = app.name,
             playing = mediaPlaying,
+            buffering = buffering.active,
             art = mediaArtBmp ?: cachedIconBmp,
             positionMs = mediaPosMs,
             durationMs = mediaDurMs,
@@ -1030,8 +1038,9 @@ class WebAppActivity : Activity(), Downloads.Ui, MediaService.Controller {
     private inner class AppMediaBridge {
         @JavascriptInterface fun bg(): Boolean = Prefs.mediaPopup
         @JavascriptInterface fun video(w: Int, h: Int) { tab.videoW = w; tab.videoH = h }
-        @JavascriptInterface fun state(playing: Boolean, title: String) = runOnUiThread {
-            if (isFinishing || isDestroyed) return@runOnUiThread
+        @JavascriptInterface fun state(playing: Boolean, title: String, stalled: Boolean) = runOnUiThread {
+            if (isFinishing || isDestroyed || (stalled && !mediaPlaying)) return@runOnUiThread
+            buffering.set(playing && stalled)
             mediaPlaying = playing
             mediaTitle = title.takeIf { it.isNotBlank() } ?: app.name
             if (playing) {

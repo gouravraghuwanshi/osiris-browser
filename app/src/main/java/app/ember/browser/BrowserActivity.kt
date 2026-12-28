@@ -187,7 +187,13 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
 
     private var mediaTab: Tab? = null
     private var mediaTitle = ""
+    // Active playback includes buffering so Pause and background hold remain available.
     private var mediaPlaying = false
+    private val buffering = BufferingWindow(main) {
+        mediaPlaying = false
+        holdMedia(false)
+        updateMediaIsland()
+    }
     private var mediaPosMs = 0L
     private var mediaDurMs = 0L
     private var mediaRate = 1f
@@ -524,6 +530,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     override fun onStart() { super.onStart(); holdMedia(false) }
 
     override fun onDestroy() {
+        buffering.set(false)
         if (Adblock.onEngineChanged != null) Adblock.onEngineChanged = null
         app.ember.browser.ext.Extensions.onDocStartStorageChanged = null
         app.ember.browser.ext.Extensions.onOpenTabRequest = null
@@ -787,18 +794,20 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         val m = mediaTab
         if (m == null || tabs.indexOf(m) < 0) {
             mediaNavStop?.let(main::removeCallbacks); mediaNavStop = null
+            buffering.set(false)
+            mediaPlaying = false
             mediaTab = null; mediaPosMs = 0L; mediaDurMs = 0L; mediaRate = 1f
             island.setMedia(null, false, 0, "", null); MediaService.stop(this, owner = this); return
         }
         val title = (Kit.cleanTitle(mediaTitle) ?: mediaTitle).ifBlank { m.displayTitle }
-        island.setMedia(title, mediaPlaying, m.color, m.letter, m.favicon, m.art)
+        island.setMedia(if (buffering.active) "Buffering… $title" else title, mediaPlaying, m.color, m.letter, m.favicon, m.art)
         // incognito stays off the lock screen; never let paused browser media steal a playing web app's notification
         if (Prefs.mediaPopup && !m.incognito) {
-            if (mediaPlaying || !MediaService.isOwnedByOther(this)) {
+            if ((mediaPlaying && !buffering.active) || !MediaService.isOwnedByOther(this)) {
                 MediaService.update(
                     this, title, m.host?.removePrefix("www.") ?: "", mediaPlaying, m.art ?: m.favicon,
                     mediaPosMs, mediaDurMs, mediaRate,
-                    owner = this,
+                    owner = this, buffering = buffering.active,
                 )
             }
         } else MediaService.stop(this, owner = this)
@@ -3342,9 +3351,12 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         @JavascriptInterface fun video(w: Int, h: Int) { t.videoW = w; t.videoH = h }
 
         @JavascriptInterface
-        fun state(playing: Boolean, title: String) {
+        fun state(playing: Boolean, title: String, stalled: Boolean) {
             runOnUiThread {
-                if (tabs.indexOf(t) < 0) return@runOnUiThread
+                if (isDestroyed || isFinishing || t !in tabs) return@runOnUiThread
+                if ((!playing || stalled) && mediaTab !== t) return@runOnUiThread
+                if (stalled && !mediaPlaying) return@runOnUiThread
+                buffering.set(playing && stalled)
                 if (playing) {
                     mediaNavStop?.let(main::removeCallbacks); mediaNavStop = null
                     if (mediaTab !== t) { mediaPosMs = 0L; mediaDurMs = 0L; mediaRate = 1f }
@@ -3492,6 +3504,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
                 if (t === current) updateLift()
             }
             if (t === mediaTab) {
+                buffering.set(false)
                 mediaPlaying = false
                 mediaTitle = ""
                 mediaPosMs = 0L
