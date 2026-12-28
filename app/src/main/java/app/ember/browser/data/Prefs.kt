@@ -27,6 +27,20 @@ object Prefs {
 
     fun init(c: Context) {
         p = c.getSharedPreferences("ember", Context.MODE_PRIVATE)
+        if (!p.contains("pill.v3")) {
+            val classic = !p.getBoolean("easyNavigation", true) || (!p.contains("easyNavigation") && seenVersion.isNotEmpty())
+            val history = !classic && dockSwipe == "HISTORY"
+            val horizontal = if (classic) pillGestures else dockSwipe != "OFF"
+            p.edit().putBoolean("pill.v3", true)
+                .putString("pill.buttons", if (classic) "newtab,menu" else "newtab,tabs,menu")
+                .putBoolean("pill.left", horizontal).putBoolean("pill.right", horizontal)
+                .putString("pill.leftAction", if (history) "forward" else "next")
+                .putString("pill.rightAction", if (history) "back" else "previous")
+                .putBoolean("pill.up", if (classic) pillGestures else dockUp)
+                .putBoolean("pill.fan", if (classic) pillGestures else dockUp)
+                .putBoolean("pill.down", classic && pillGestures)
+                .putBoolean("shrinkReading", classic && shrinkWhileReading).apply()
+        }
     }
 
     var searchEngine: SearchEngine
@@ -135,10 +149,15 @@ object Prefs {
 
     /** The version whose "What's new" was last shown ("" = never: a fresh install skips it). */
     // An absent key is the first launch after installing or upgrading to dual navigation.
-    val navigationChosen get() = p.contains("easyNavigation")
-    var easyNavigation: Boolean
-        get() = p.getBoolean("easyNavigation", false)
-        set(v) = p.edit().putBoolean("easyNavigation", v).apply()
+    fun flag(key: String, default: Boolean = true) = !::p.isInitialized || p.getBoolean("pill.$key", default)
+    fun choice(key: String, default: String) = p.getString("pill.$key", default) ?: default
+    fun setFlag(key: String, value: Boolean) = p.edit().putBoolean("pill.$key", value).apply()
+    fun setChoice(key: String, value: String) = p.edit().putString("pill.$key", value).apply()
+    fun resetPill() {
+        val edit = p.edit()
+        p.all.keys.filter { it.startsWith("pill.") && it != "pill.v3" }.forEach { edit.remove(it) }
+        edit.remove("dockHeight").remove("dockGap").remove("dockThreshold").putBoolean("shrinkReading", false).apply()
+    }
 
     var dockHeight: Int
         get() = p.getInt("dockHeight", 42).coerceIn(38, 54)

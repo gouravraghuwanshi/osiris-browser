@@ -128,8 +128,8 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
 
     // state
     private var siteColor = Palette.ACCENT
-    private var easy = app.ember.browser.data.Prefs.easyNavigation
-    private val easyDock = EasyNavigation(ctx, host) { openAddress(null) }
+    private val prefs get() = app.ember.browser.data.Prefs
+    private val easyDock = PillDock(ctx, host, observe = { gesture(it) }) { openAddress(null) }
     private val classicDock = FrameLayout(ctx)
     private var incognito = false
     private var readingMini = false
@@ -180,7 +180,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             val lp = layoutParams ?: return
             lp.width = curW.toInt(); lp.height = curH.toInt()
             bg.cornerRadius = if (face == Face.ACTIONS || face == Face.SHIELD) min(dp(28f), curH / 2)
-                else if (face.big) min(dp(26f), curH / 2) else if (easy && face == Face.IDLE) min(dp(18f), curH / 2) else curH / 2
+                else if (face.big) min(dp(26f), curH / 2) else if (face == Face.IDLE && !prefs.flag("capsule", false)) min(dp(18f), curH / 2) else curH / 2
             layoutParams = lp
         }
 
@@ -208,11 +208,11 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             c.drawPath(seg, paint)
         }
 
-        override fun onInterceptTouchEvent(e: MotionEvent) = !face.big && !(easy && face == Face.IDLE)
+        override fun onInterceptTouchEvent(e: MotionEvent) = !face.big && face != Face.IDLE
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (face.big || (easy && face == Face.IDLE)) return super.onTouchEvent(e)
+            if (face.big || face == Face.IDLE) return super.onTouchEvent(e)
             gesture(e)
             return true
         }
@@ -239,7 +239,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private val plus = FrameLayout(ctx)
     /** Where the + sits on screen (its centre), or null when it's tucked away. */
     fun plusCenter(): IntArray? {
-        val plus = if (easy) easyDock.plus else this.plus
+        val plus = easyDock.plus
         if (!plus.isShown || plus.width == 0 || plus.alpha < 0.5f) return null
         val p = IntArray(2); plus.getLocationOnScreen(p)
         return intArrayOf(p[0] + plus.width / 2, p[1] + plus.height / 2)
@@ -492,15 +492,14 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             addView(idleFill, FrameLayout.LayoutParams(-1, -1))
             addView(classicDock)
             addView(easyDock)
-            classicDock.visibility = if (easy) GONE else VISIBLE
-            easyDock.visibility = if (easy) VISIBLE else GONE
+            addView(spaceDot, FrameLayout.LayoutParams(dpi(9f), dpi(9f), Gravity.START or Gravity.BOTTOM).apply {
+                leftMargin = dpi(7f); bottomMargin = dpi(3f)
+            })
+            classicDock.visibility = GONE
         })
         classicDock.apply {
             addView(idleText, FrameLayout.LayoutParams(-1, -1).apply { leftMargin = dpi(TEXT_L); rightMargin = dpi(textR()) })
             addView(idleFav, FrameLayout.LayoutParams(dpi(TILE_W), dpi(TILE_H), Gravity.START or Gravity.CENTER_VERTICAL).apply { leftMargin = dpi(5f) })
-            addView(spaceDot, FrameLayout.LayoutParams(dpi(9f), dpi(9f), Gravity.START or Gravity.BOTTOM).apply {
-                leftMargin = dpi(5f + TILE_W - 6f); bottomMargin = dpi(4f)
-            })
             addView(navTile, FrameLayout.LayoutParams(dpi(TILE_W), dpi(TILE_H), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dpi(5f) })
         }
 
@@ -696,7 +695,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     fun setDockWindow(width: Int) {
         if (width <= 0 || width == dockWindow) return
         dockWindow = width
-        if (easy && face == Face.IDLE) resize()
+        if (face == Face.IDLE) resize()
     }
 
     private fun target(f: Face): Pair<Float, Float> {
@@ -705,7 +704,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         val small = min(sw - dp(70f), dp(300f)) - (if (plusOn(f)) dp(PILL_H + plusGap) else 0f) - mediaW
         val big = min(sw - dp(24f), dp(440f))
         return when (f) {
-            Face.IDLE -> if (easy) dp(NavigationLayout.dockWidth((if (dockWindow > 0) dockWindow.toFloat() else sw) / dp(1f), mediaW / dp(1f))) to dp(app.ember.browser.data.Prefs.dockHeight.toFloat()) else idleWidth(small) to dp(PILL_H)
+            Face.IDLE -> dp(NavigationLayout.dockWidth((if (dockWindow > 0) dockWindow.toFloat() else sw) / dp(1f), mediaW / dp(1f)).coerceAtMost(if (prefs.flag("compact", false)) 280f else 400f)) to dp(prefs.dockHeight.toFloat())
             Face.MINI -> dp(170f) to dp(28f)
             Face.MEDIA -> (if (downloadOn) small - dp(PILL_H + 8f) else small) to dp(PILL_H)
             Face.DOWNLOAD -> small to dp(PILL_H)
@@ -800,11 +799,9 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     fun refreshGestureSetting() = updateBrackets()
 
     fun refreshNavigation() {
-        easy = app.ember.browser.data.Prefs.easyNavigation
-        classicDock.visibility = if (easy) GONE else VISIBLE
-        easyDock.visibility = if (easy) VISIBLE else GONE
         easyDock.refresh()
-        if (easy) setReading(false)
+        card.invalidateOutline()
+        setReading(false)
         updatePlus()
         updateBrackets()
         resize()
@@ -819,7 +816,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
 
     private fun updateBrackets() {
         val big = face.big
-        val gesturesOn = !easy && app.ember.browser.data.Prefs.pillGestures
+        val gesturesOn = PillActions.enabled("left") || PillActions.enabled("right")
         for (b in arrayOf(brL, brR)) {
             val present = gesturesOn && (if (b === brL) hasPrev else hasNext)
             b.spring(Spring.ALPHA, if (big || !present) 0f else if (face == Face.MINI) 0.7f else 1f, Spring.SOFT, Spring.SMOOTH)
@@ -857,7 +854,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         }
     }
 
-    private fun plusOn(f: Face) = !easy && (f == Face.IDLE || f == Face.MEDIA)
+    private fun plusOn(f: Face) = f == Face.MEDIA
 
     // ------------------------------------------------------------------ the + droplet
     // The + is a drop of the pill: it swells out of the pill's right end joined by a liquid neck,
@@ -1369,14 +1366,14 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         }
     }
     private val longPress = Runnable {
-        if (!moved) { Haptics.long(card); host.islandOpenActions() }
+        if (!moved) { moved = true; Haptics.long(card); PillActions.run(host, PillActions.action("hold")) }
     }
     /** Fire the Space fan if still armed past the arm threshold. The pill keeps reacting while
      *  the fan is open (see fanActive branch in gesture MOVE); release springs it smoothly back. */
     private fun fanFire() {
         if (!fanArmed || fanActive || takeover != null) return
         if (face != Face.IDLE && face != Face.MINI && face != Face.MEDIA) return
-        if (fanLastY - sy >= -dp(30f)) return
+        if (fanLastY - sy >= -dp(60f)) return
         fanArmed = false
         main.removeCallbacks(longPress); main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
         if (host.islandSpaceFanStart(fanLastX, fanLastY)) {
@@ -1425,7 +1422,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                 fanLastX = e.rawX; fanLastY = e.rawY
                 main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
                 main.removeCallbacks(navHold)
-                navTouch = takeover == null && isOnNavTile(e.rawX) && (canBack || canForward)
+                navTouch = face != Face.IDLE && takeover == null && isOnNavTile(e.rawX) && (canBack || canForward)
                 navCrossedDir = 0; navHoldFired = false
                 if (navTouch) {
                     navTile.spring(Spring.SCALE_X, 0.9f); navTile.spring(Spring.SCALE_Y, 0.9f)
@@ -1433,7 +1430,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                     return
                 }
                 vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(e) }
-                main.postDelayed(longPress, 430)
+                if (face != Face.IDLE && PillActions.enabled("hold")) main.postDelayed(longPress, 430)
                 card.pivotX = card.width / 2f; card.pivotY = card.height / 2f
                 card.spring(Spring.SCALE_X, 0.96f, 480f, 0.55f)
                 card.spring(Spring.SCALE_Y, 0.96f, 480f, 0.55f)
@@ -1506,7 +1503,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                     return
                 }
                 val dx = curX - sx; val dy = curY - sy
-                if (!app.ember.browser.data.Prefs.pillGestures && takeover == null) {
+                if (face != Face.IDLE && face != Face.MINI && !app.ember.browser.data.Prefs.pillGestures && takeover == null) {
                     if (!moved && hypot(dx, dy) > slop) {
                         moved = true
                         main.removeCallbacks(longPress)
@@ -1527,30 +1524,31 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                     plus.cancelSpring(Spring.TY)
                     brL.cancelSpring(Spring.TX); brR.cancelSpring(Spring.TX)
                     brL.cancelSpring(Spring.SCALE_Y); brR.cancelSpring(Spring.SCALE_Y)
-                    startJelly(dragAxis, sx)
+                    if (prefs.flag("stretch") && prefs.flag("motion") && android.animation.ValueAnimator.areAnimatorsEnabled()) startJelly(dragAxis, sx)
+                    else { card.scaleX = 1f; card.scaleY = 1f }
                 }
                 if (moved && dragAxis == 1) {
                     fanArmed = false; main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
                     applyJellyHorizontal(dx)
                     brL.hot = dx > dp(30f); brR.hot = dx < -dp(30f)
-                    val over = abs(dx) > dp(56f)
+                    val over = abs(dx) > dp(prefs.dockThreshold.toFloat()) && PillActions.enabled(if (dx < 0) "left" else "right")
                     if (over && !crossed) { crossed = true; Haptics.threshold(card) } else if (!over) crossed = false
                 } else if (moved && dragAxis == 2) {
                     brL.hot = false; brR.hot = false
                     applyJellyVertical(dy)
-                    val canFan = takeover == null && (face == Face.IDLE || face == Face.MINI || face == Face.MEDIA) && host.islandCanSpaceFan()
-                    if (canFan && dy < -dp(72f) && fanUpVelocity() > -dp(360f)) {
+                    val canFan = prefs.flag("fan") && takeover == null && (face == Face.IDLE || face == Face.MINI || face == Face.MEDIA) && host.islandCanSpaceFan()
+                    if (canFan && dy < -dp(96f) && fanUpVelocity() > -dp(360f)) {
                         // Pull-through detent: slow deliberate pull fires immediately, no freeze needed.
                         fanArmed = true
                         fanFire()
-                    } else if (canFan && dy < -dp(30f)) {
+                    } else if (canFan && dy < -dp(60f)) {
                         if (!fanArmed) {
                             fanArmed = true
                             Haptics.tick(card)
                             main.removeCallbacks(fanDwell)
-                            main.postDelayed(fanDwell, 150)
+                            main.postDelayed(fanDwell, if (prefs.flag("slowFan", false)) 350 else 150)
                         }
-                        if (dy < -dp(72f)) {
+                        if (dy < -dp(96f)) {
                             // Crossed detent fast: likely a Wallet flick — verify finger is still down in 110ms.
                             main.removeCallbacks(fanDetentCheck)
                             main.postDelayed(fanDetentCheck, 110)
@@ -1607,6 +1605,16 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                     }
                     brL.hot = false; brR.hot = false
                     if (kind >= 0 && f(kind)) { Haptics.open(card); return }
+                }
+                if (face == Face.IDLE || face == Face.MINI || face == Face.MEDIA) {
+                    brL.hot = false; brR.hot = false
+                    val key = NavigationLayout.direction(dx / dp(1f), dy / dp(1f), prefs.dockThreshold)
+                        ?: if (dy < -dp(16f) && vy < -fling && -dy > abs(dx) * 1.5f && prefs.dockThreshold == 48) "up" else null
+                    if (key != null && PillActions.enabled(key)) {
+                        Haptics.open(card)
+                        PillActions.run(host, PillActions.action(key))
+                    } else if (!moved && face != Face.IDLE) tap(e)
+                    return
                 }
                 if (!app.ember.browser.data.Prefs.pillGestures) {
                     brL.hot = false; brR.hot = false
@@ -1715,7 +1723,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         idleFav.set(color, letter, icon); idleFav.setArt(art)
         miniFav.set(color, letter, icon); miniFav.setArt(art)
         idleText.show(line); miniText.text = line
-        easyDock.showAddress(NavigationLayout.addressLabel(hostName, line), incog)
+        easyDock.showAddress(if (prefs.flag("title", false)) line else NavigationLayout.addressLabel(hostName, line), incog, color, letter, icon)
         if (face == Face.IDLE) resize()
         tintCard()
         val next = colorsFor(incog)
@@ -1786,7 +1794,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     }
 
     fun setTabCount(n: Int) {
-        easyDock.tabs.contentDescription = "Open tabs, $n"
+        easyDock.count(n)
         val t = if (n > 99) ":D" else n.toString()
         if (miniTabs.text.toString() == t) return
         miniTabs.text = t
@@ -1842,7 +1850,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     }
 
     fun setReading(mini: Boolean) {
-        if ((easy && mini) || readingMini == mini) return
+        if (readingMini == mini) return
         readingMini = mini
         if (!face.big && face != Face.FLASH) setFace(restingFace())
     }

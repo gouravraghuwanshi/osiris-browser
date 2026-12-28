@@ -4,6 +4,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NavigationLayoutTest {
+    private val available = setOf("menu", "tabs", "reload", "newtab", "back")
+    @Test fun menuSurvivesEmptyOrInvalidLayouts() {
+        assertEquals(listOf("menu"), NavigationLayout.buttons("", available))
+        assertEquals(listOf("tabs", "menu"), NavigationLayout.buttons("bad,tabs,tabs", available))
+    }
+    @Test fun menuKeepsItsPosition() {
+        assertEquals(listOf("menu", "tabs"), NavigationLayout.buttons("menu,tabs,menu", available))
+    }
+    @Test fun overfullLayoutsReserveMenuSlot() {
+        assertEquals(listOf("back", "tabs", "newtab", "menu"), NavigationLayout.buttons("back,tabs,newtab,reload,menu", available))
+    }
+    @Test fun individualDirectionsRespectThresholds() {
+        assertEquals("left", NavigationLayout.direction(-48f, 0f, 48))
+        assertEquals("right", NavigationLayout.direction(48f, 2f, 48))
+        assertEquals("up", NavigationLayout.direction(4f, -72f, 72))
+        assertEquals("down", NavigationLayout.direction(0f, 32f, 32))
+        assertEquals(null, NavigationLayout.direction(50f, 49f, 48))
+        assertEquals(null, NavigationLayout.direction(-47f, 0f, 48))
+    }
     @Test fun compactDockLeavesSpaceForMedia() {
         assertEquals(280f, NavigationLayout.dockWidth(320f, 0f), 0f)
         assertEquals(234f, NavigationLayout.dockWidth(320f, 46f), 0f)

@@ -57,7 +57,7 @@ android {
         create("navtest") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".navtest"
-            versionNameSuffix = "-navtest"
+            versionNameSuffix = "-navtest-v3"
         }
         release {
             isMinifyEnabled = true

@@ -1,48 +1,15 @@
 package app.ember.browser.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import app.ember.browser.ui.NavigationLayout.Action
-import app.ember.browser.data.Prefs
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import app.ember.browser.R
+import app.ember.browser.data.Prefs
 
-/** Tappable previews, not live browser controls. */
-internal fun navigationChoice(ctx: Context, easy: Boolean, choose: () -> Unit) = LinearLayout(ctx).apply {
-    val colors = Kit.Colors(ctx)
-    orientation = LinearLayout.VERTICAL
-    gravity = Gravity.CENTER_HORIZONTAL
-    setPadding(dpi(12f), dpi(12f), dpi(12f), dpi(12f))
-    foreground = rippleRounded(ctx, colors)
-    val title = if (easy) "Easy navigation" else "Default pill"
-    val hint = if (easy) "Tap buttons for new tabs, tabs and the menu." else "Swipe up for tabs. Hold for Quick Actions."
-    val selected = Prefs.navigationChosen && Prefs.easyNavigation == easy
-    contentDescription = "$title. $hint"
-    isSelected = selected
-    val sample = LinearLayout(ctx).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply { setColor(Palette.SOLID); cornerRadius = dp(if (easy) 14f else 24f) }
-        setPadding(dpi(10f), 0, dpi(10f), 0)
-        addView(Kit.text(ctx, "osiris", 14f, Palette.INK, Kit.FUNKY).apply {
-            gravity = Gravity.CENTER
-            if (easy) background = GradientDrawable().apply { cornerRadius = dp(9f); setColor(Palette.RAISED) }
-        }, LinearLayout.LayoutParams(0, dpi(30f), 1f))
-        val icons = if (easy) listOf(R.drawable.ic_plus, R.drawable.ic_copy, R.drawable.ic_more) else listOf(R.drawable.ic_plus)
-        icons.forEach { addView(Kit.icon(ctx, it, Palette.INK), LinearLayout.LayoutParams(dpi(19f), dpi(19f)).apply { marginStart = dpi(12f) }) }
-    }
-    addView(sample, LinearLayout.LayoutParams(dpi(if (easy) 226f else 134f), dpi(42f)))
-    addView(Kit.text(ctx, title + if (selected) " ✓" else "", 17f, colors.ink, Kit.BOLD, lines = 2).apply {
-        gravity = Gravity.CENTER; setPadding(0, dpi(8f), 0, dpi(3f))
-    })
-    addView(Kit.text(ctx, hint, 14f, colors.soft, lines = 4).apply { gravity = Gravity.CENTER })
-    setOnClickListener { Haptics.tap(it); choose() }
-}
-
-/** Shared touch targets for the browser and Wallet docks. */
 internal fun Context.dockButton(res: Int, label: String, ink: Int, action: () -> Unit) = FrameLayout(this).apply {
     contentDescription = label
     foreground = rippleRounded(context, Kit.Colors(context))
@@ -50,78 +17,118 @@ internal fun Context.dockButton(res: Int, label: String, ink: Int, action: () ->
     setOnClickListener { Haptics.tap(it); action() }
 }
 
-internal class EasyNavigation(ctx: Context, private val host: IslandHost, address: () -> Unit) : LinearLayout(ctx) {
-    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-    private var startX = 0f
-    private var startY = 0f
+/** Buttons own taps. The Island observes the same stream for swipes and Spaces. */
+internal class PillDock(ctx: Context, private val host: IslandHost, private val preview: ((String) -> Unit)? = null,
+    private val observe: (MotionEvent) -> Unit = {}, private val address: () -> Unit = {}) : LinearLayout(ctx) {
+    private var x = 0f
+    private var y = 0f
     private var dragging = false
     private var blocked = false
-    private var swipe = NavigationLayout.Swipe.TABS
-    private var up = true
-    private var threshold = 48
-
-    // Cancel the original button as soon as a drag starts, even if it ends over that button.
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (swipe == NavigationLayout.Swipe.OFF && !up) return super.dispatchTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            startX = event.rawX; startY = event.rawY
-            dragging = false; blocked = false
-            super.dispatchTouchEvent(event)
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private val single = Runnable { if (preview != null) preview.invoke("Address bar") else address() }
+    private var waiting = false
+    private val tap = Runnable { waiting = false; single.run() }
+    private fun cancel(e: MotionEvent, child: Boolean) {
+        val c = MotionEvent.obtain(e)
+        c.action = MotionEvent.ACTION_CANCEL
+        if (child) super.dispatchTouchEvent(c) else observe(c)
+        c.recycle()
+    }
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            x = e.rawX; y = e.rawY; dragging = false; blocked = false
+        }
+        if (blocked) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) cancel(e, true)
             return true
         }
-        val dx = event.rawX - startX
-        val dy = event.rawY - startY
-        if (event.pointerCount > 1 || event.actionMasked == MotionEvent.ACTION_CANCEL) blocked = true
-        if (!dragging && (blocked || dx * dx + dy * dy > slop * slop)) {
-            dragging = true
-            val cancel = MotionEvent.obtain(event)
-            cancel.action = MotionEvent.ACTION_CANCEL
-            super.dispatchTouchEvent(cancel)
-            cancel.recycle()
+        if (e.pointerCount > 1) {
+            cancel(e, true); cancel(e, false); blocked = true; return true
         }
-        if (!dragging) return super.dispatchTouchEvent(event)
-        if (!blocked && event.actionMasked == MotionEvent.ACTION_UP) {
-            val action = NavigationLayout.gesture(dx / dp(1f), dy / dp(1f), swipe, up, threshold) ?: return true
-            Haptics.tick(this)
-            when (action) {
-                Action.NEXT -> host.islandSwipeTab(1)
-                Action.PREVIOUS -> host.islandSwipeTab(-1)
-                Action.BACK -> host.islandPageHistory(-1)
-                Action.FORWARD -> host.islandPageHistory(1)
-                Action.WALLET -> host.islandOpenTabs()
+        val dx = e.rawX - x; val dy = e.rawY - y
+        if (!dragging && dx * dx + dy * dy > slop * slop) {
+            dragging = true; cancel(e, true); removeCallbacks(tap); waiting = false
+        }
+        if (preview == null) observe(e) else if (dragging) {
+            if (e.actionMasked == MotionEvent.ACTION_MOVE && Prefs.flag("stretch") && Prefs.flag("motion")) {
+                scaleX = 1f + (kotlin.math.abs(dx) / width.coerceAtLeast(1)).coerceAtMost(.05f)
+                translationY = (dy * .16f).coerceIn(-dp(10f), dp(10f))
+            } else {
+                spring(Spring.SCALE_X, 1f); spring(Spring.TY, 0f)
+                if (e.actionMasked == MotionEvent.ACTION_UP) {
+                    val key = NavigationLayout.direction(dx / dp(1f), dy / dp(1f), Prefs.dockThreshold)
+                    if (key != null && PillActions.enabled(key)) perform(PillActions.action(key)) else preview.invoke("No action")
+                }
             }
         }
+        if (!dragging) super.dispatchTouchEvent(e)
         return true
     }
-
-    fun refresh() {
-        swipe = NavigationLayout.Swipe.values().firstOrNull { it.name == Prefs.dockSwipe } ?: NavigationLayout.Swipe.TABS
-        up = Prefs.dockUp
-        threshold = Prefs.dockThreshold
-        field.layoutParams = field.layoutParams.apply { height = dpi(Prefs.dockHeight - 8f) }
+    private fun perform(id: String) {
+        if (preview != null) preview.invoke(PillActions.items[id]?.title ?: id) else PillActions.run(host, id)
+    }
+    private fun hold(key: String): Boolean {
+        if (!PillActions.enabled(key)) return false
+        blocked = true; removeCallbacks(tap); waiting = false
+        if (preview == null) {
+            val cancel = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, x, y, 0)
+            observe(cancel); cancel.recycle()
+        }
+        perform(PillActions.action(key)); return true
+    }
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tap); waiting = false; super.onDetachedFromWindow()
     }
     private val field = Kit.text(ctx, "Search", 15f, Palette.INK, Kit.MEDIUM).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dpi(11f), 0, dpi(8f), 0)
-        background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(Palette.RAISED) }
+        setPadding(dpi(9f), 0, dpi(6f), 0)
         foreground = rippleRounded(ctx, Kit.Colors(ctx))
-        setOnClickListener { Haptics.tap(it); address() }
-        setOnLongClickListener { blocked = true; host.islandSwipeDown(); true }
+        setOnClickListener {
+            if (!PillActions.enabled("double")) single.run()
+            else if (waiting) { removeCallbacks(tap); waiting = false; perform(PillActions.action("double")) }
+            else { waiting = true; postDelayed(tap, ViewConfiguration.getDoubleTapTimeout().toLong()) }
+        }
+        setOnLongClickListener { hold("hold") }
     }
-    val plus = ctx.dockButton(R.drawable.ic_plus, "New tab", Palette.INK) { host.islandCommand("newtab") }
-    val tabs = ctx.dockButton(R.drawable.ic_copy, "Open tabs", Palette.INK) { host.islandOpenTabs() }
-    init {
+    private val favicon = FavView(ctx, 20f, 6f, 11f)
+    private val addressRow = LinearLayout(ctx).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dpi(6f), 0, dpi(4f), 0)
-        addView(field, LayoutParams(0, dpi(34f), 1f).apply { marginEnd = dpi(4f) })
-        plus.setOnLongClickListener { blocked = true; host.islandCommand("plusmenu"); true }
-        addView(plus, LayoutParams(dpi(48f), -1))
-        addView(tabs, LayoutParams(dpi(48f), -1))
-        addView(ctx.dockButton(R.drawable.ic_more, "Quick Actions", Palette.INK) { host.islandOpenActions() }, LayoutParams(dpi(48f), -1))
-        refresh()
+        addView(favicon, LayoutParams(dpi(20f), dpi(20f)).apply { marginStart = dpi(8f) })
+        favicon.setOnClickListener { field.performClick() }
+        favicon.setOnLongClickListener { hold("hold") }
+        addView(field, LayoutParams(0, -1, 1f))
     }
-    fun showAddress(label: CharSequence, privateTab: Boolean) {
+    private val actions = linkedMapOf<String, FrameLayout>()
+    val plus get() = actions["newtab"] ?: actions.getValue("menu")
+    fun count(n: Int) { actions["tabs"]?.contentDescription = "Open tabs, $n" }
+    init { gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(5f), 0, dpi(5f), 0); refresh() }
+    fun refresh() {
+        removeAllViews(); actions.clear()
+        favicon.visibility = if (Prefs.flag("favicon")) VISIBLE else GONE
+        addressRow.background = GradientDrawable().apply { cornerRadius = dp(if (Prefs.flag("capsule", false)) 26f else 12f); setColor(Palette.RAISED) }
+        PillActions.buttons().forEach { id ->
+            val item = PillActions.items.getValue(id)
+            val button = context.dockButton(item.icon, item.title, Palette.INK) { perform(id) }
+            if (id == "newtab" || id == "tabs") button.setOnLongClickListener { hold(if (id == "newtab") "plusHold" else "tabsHold") }
+            actions[id] = button
+            addView(button, LayoutParams(dpi(48f), -1))
+        }
+        addView(addressRow, if (Prefs.flag("leading", false)) childCount else 0, LayoutParams(0, dpi(Prefs.dockHeight - 8f), 1f))
+    }
+    override fun onMeasure(w: Int, h: Int) {
+        val available = MeasureSpec.getSize(w) - paddingLeft - paddingRight
+        val slots = ((available - dpi(78f)) / dpi(48f)).coerceAtLeast(1)
+        var remaining = slots - 1
+        actions.forEach { (id, button) ->
+            val visible = id == "menu" || remaining-- > 0
+            val target = if (visible) VISIBLE else GONE
+            if (button.visibility != target) button.visibility = target
+        }
+        super.onMeasure(w, h)
+    }
+    fun showAddress(label: CharSequence, privateTab: Boolean, color: Int = Palette.RAISED, letter: String = "O", icon: Bitmap? = null) {
         field.text = label
         field.contentDescription = (if (privateTab) "Incognito address, " else "Address, ") + label
+        favicon.set(color, letter, icon)
     }
 }

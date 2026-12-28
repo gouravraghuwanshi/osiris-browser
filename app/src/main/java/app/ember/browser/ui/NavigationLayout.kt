@@ -5,6 +5,17 @@ internal object NavigationLayout {
     fun dockWidth(windowDp: Float, mediaDp: Float) = ((windowDp - 40f).coerceAtMost(400f) - mediaDp).coerceAtLeast(0f)
     fun clearance(easy: Boolean, height: Int = 42, gap: Int = 6) = if (easy) height + gap + 6 else 60
 
+    fun buttons(csv: String, available: Set<String>): List<String> {
+        val unique = csv.split(',').distinct().filter { it in available }
+        val actions = unique.filterNot { it == "menu" }.take(3).toMutableList()
+        actions.add(unique.indexOf("menu").takeIf { it >= 0 }?.coerceAtMost(actions.size) ?: actions.size, "menu")
+        return actions
+    }
+    fun direction(dx: Float, dy: Float, distance: Int): String? = when {
+        kotlin.math.abs(dx) >= distance && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f -> if (dx < 0) "left" else "right"
+        kotlin.math.abs(dy) >= distance && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f -> if (dy < 0) "up" else "down"
+        else -> null
+    }
     enum class Swipe { TABS, HISTORY, OFF }
     enum class Action { NEXT, PREVIOUS, BACK, FORWARD, WALLET }
     fun gesture(dx: Float, dy: Float, swipe: Swipe, up: Boolean, threshold: Int): Action? = when {

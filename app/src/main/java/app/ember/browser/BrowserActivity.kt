@@ -362,10 +362,10 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         }
         if (current == null) select(spaceTabs().lastOrNull() ?: tabs.last())
         Updater.schedule(this)
-        introOpen = !Prefs.navigationChosen || Prefs.seenVersion.isEmpty()
+        introOpen = Prefs.seenVersion.isEmpty()
         main.postDelayed({
             if (!isFinishing && !isDestroyed) {
-                if (Prefs.navigationChosen) whatsNew() else chooseNavigation { whatsNew() }
+                whatsNew()
             }
         }, 900)
         if (System.currentTimeMillis() - Prefs.lastUpdateCheck > 6 * 3600_000L) checkForUpdate(interactive = false)
@@ -492,26 +492,17 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         updateLift()
     }
 
-    private var pendingNavigationIntro = false
-    private var choosingNavigation = false
-    fun chooseNavigation(done: () -> Unit) {
-        if (choosingNavigation) { pendingNavigationIntro = true; return }
-        choosingNavigation = true
-        val picker = Sheet(this, "Choose navigation", "Change this anytime in Settings → Navigation.")
-        fun choose(easy: Boolean) {
-            Prefs.easyNavigation = easy
-            refreshNavigation()
-            picker.dismiss()
-        }
-        picker.add(app.ember.browser.ui.navigationChoice(this, false) { choose(false) })
-        picker.add(app.ember.browser.ui.navigationChoice(this, true) { choose(true) })
-        picker.onDismiss {
-            choosingNavigation = false
-            if (!isFinishing && !isDestroyed) {
-                done()
-                if (pendingNavigationIntro) { pendingNavigationIntro = false; whatsNew() }
-            }
-        }.show()
+    private fun introducePill() {
+        var customize = false
+        Sheet(this, "Meet your pill", "Tap + for a new tab, Tabs for Wallet or ••• for Quick Actions. Swipe sideways to switch tabs or up for Wallet.")
+            .option("Customize pill", icon = R.drawable.ic_palette) { customize = true }
+            .option("Got it") {}
+            .onDismiss {
+                introOpen = false
+                if (!isFinishing && !isDestroyed) {
+                    if (customize) app.ember.browser.ui.navigationSettings(this) { askNotifications() } else askNotifications()
+                }
+            }.show()
     }
 
     /** Android is short of memory: put every tab but the one on screen (and playing media) to sleep. */
@@ -724,8 +715,14 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             swipe.setPadding(left, top, right, swipeBottom)
         }
         val lp = island.layoutParams as FrameLayout.LayoutParams
-        val m = bottom + dp(if (Prefs.easyNavigation) Prefs.dockGap else 12)
-        if (lp.bottomMargin != m || lp.leftMargin != left || lp.rightMargin != right) {
+        val m = bottom + dp(Prefs.dockGap)
+        val alignment = Gravity.BOTTOM or (if (island.face.big) Gravity.CENTER_HORIZONTAL else when (Prefs.choice("align", "Center")) {
+            "Left" -> Gravity.LEFT
+            "Right" -> Gravity.RIGHT
+            else -> Gravity.CENTER_HORIZONTAL
+        })
+        if (lp.bottomMargin != m || lp.leftMargin != left || lp.rightMargin != right || lp.gravity != alignment) {
+            lp.gravity = alignment
             lp.bottomMargin = m; lp.leftMargin = left; lp.rightMargin = right
             island.layoutParams = lp
         }
@@ -1035,6 +1032,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     }
 
     override fun islandFaceChanged(face: Face) {
+        if (::island.isInitialized && Prefs.choice("align", "Center") != "Center") island.post { applyInsets(insetTop, insetBottom, insetNav) }
         val dim = face.big && face != Face.FIND
         if (dim && scrim.visibility != View.VISIBLE) {
             scrim.visibility = View.VISIBLE; scrim.animate().alpha(1f).setDuration(200).start()
@@ -1130,6 +1128,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         val i = list.indexOf(current).coerceAtLeast(0)
         val n = (i + dir + list.size) % list.size
         val target = list[n]
+        if (!Prefs.flag("motion") || !Prefs.flag("tabMotion")) { select(target); return }
         // the page slides with the gesture
         val w = webContainer.width.toFloat()
         webContainer.animate().translationX(-dir * w * 0.12f).alpha(0f).setDuration(120).withEndAction {
@@ -2086,7 +2085,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         Prefs.seenGestures = seededSet
         Prefs.seenVersion = v
 
-        if ((!isFresh || Prefs.easyNavigation) && introOpen) { introOpen = false; askNotifications() }
+        if (!isFresh && introOpen) { introOpen = false; askNotifications() }
         if (isFinishing || isDestroyed) return
         if (priorSeen == v) {
             if (GestureGuide.pendingSteps(Prefs.seenGestures).isNotEmpty()) {
@@ -2096,9 +2095,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             return
         }
         if (isFresh) {
-            pendingGuideFromIntro = true
-            pendingGestureGuide = true
-            maybeShowGestureGuide()
+            introducePill()
             return
         }
         app.ember.browser.ui.Changelog.show(this, v, onClose = {
@@ -2122,7 +2119,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     }
 
     private fun maybeShowGestureGuide(replayAll: Boolean = false) {
-        if (Prefs.easyNavigation) {
+        if (!replayAll) {
             pendingGestureGuide = false
             pendingGuideFromIntro = false
             return
@@ -2315,7 +2312,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     private fun onScrollDelta(t: Tab, w: WebView, y: Int, dy: Int, p: Float) {
         if (t !== current || t.isHome) return
         island.setReadProgress(p)
-        if (island.face.big || Prefs.easyNavigation || !Prefs.shrinkWhileReading) return
+        if (island.face.big || !Prefs.shrinkWhileReading) return
         val atBottom = p >= 0.985f
         val now = SystemClock.uptimeMillis()
         // Always expand promptly at the very top or bottom of a page, even during load/cooldown.
@@ -3301,7 +3298,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             customView == null &&
             !island.isReading &&
             (Prefs.liftFor(t.host) ?: Prefs.liftPage)
-        val clearance = dp(app.ember.browser.ui.NavigationLayout.clearance(Prefs.easyNavigation, Prefs.dockHeight, Prefs.dockGap))
+        val clearance = dp(app.ember.browser.ui.NavigationLayout.clearance(true, Prefs.dockHeight, Prefs.dockGap))
         val want = if (on) clearance else 0
         if (on == liftOn && (!on || barInsetPx == want)) {
             main.removeCallbacks(liftRetry)

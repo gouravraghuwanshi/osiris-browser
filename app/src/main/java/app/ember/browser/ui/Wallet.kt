@@ -97,6 +97,7 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
     private val subtitle = TextView(ctx)
     private val bottom = LinearLayout(ctx)
     private val easyRow = LinearLayout(ctx)
+    private val refreshShortcuts: () -> Unit
     private val tabCount = Kit.text(ctx, "", 13f, Palette.SOLID, Kit.BOLD)
     private val pillRow = LinearLayout(ctx)
     private val area = Area(ctx)
@@ -245,9 +246,15 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
         easyRow.addView(newTab, LinearLayout.LayoutParams(dpi(54f), -1).apply { marginEnd = dpi(10f) })
         val shortcuts = LinearLayout(ctx).apply { background = shell() }
         fun shortcut(view: View) = shortcuts.addView(view, LinearLayout.LayoutParams(0, -1, 1f))
-        shortcut(ctx.dockButton(R.drawable.ic_history, "History", pillInk) { host.walletShortcut("history") })
-        shortcut(ctx.dockButton(R.drawable.ic_bookmark, "Bookmarks", pillInk) { host.walletShortcut("bookmarks") })
-        shortcut(ctx.dockButton(R.drawable.ic_incognito, "New Incognito tab", pillInk) { host.walletNew(true) })
+        refreshShortcuts = {
+            while (shortcuts.childCount > 2) shortcuts.removeViewAt(0)
+            PillActions.walletButtons().forEachIndexed { index, id ->
+                val item = PillActions.items.getValue(id)
+                shortcuts.addView(ctx.dockButton(item.icon, item.title, pillInk) {
+                    if (id == "incognito") host.walletNew(true) else host.walletShortcut(id)
+                }, index, LinearLayout.LayoutParams(0, -1, 1f))
+            }
+        }
         tabCount.apply {
             gravity = Gravity.CENTER; setTextColor(pillBg)
             background = GradientDrawable().apply { setColor(pillInk); cornerRadius = dp(6f) }
@@ -278,7 +285,7 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
 
     fun setInsets(top: Int, bottomInset: Int) {
         header.setPadding(dpi(22f), dpi(16f) + top, dpi(16f), dpi(8f))
-        (bottom.layoutParams as LayoutParams).bottomMargin = dpi(if (Prefs.easyNavigation) Prefs.dockGap.toFloat() else 20f) + bottomInset
+        (bottom.layoutParams as LayoutParams).bottomMargin = dpi(Prefs.dockGap.toFloat()) + bottomInset
         easyRow.layoutParams.height = dpi(Prefs.dockHeight.toFloat())
         easyRow.getChildAt(0).layoutParams.width = dpi(Prefs.dockHeight.toFloat().coerceAtLeast(48f))
         easyRow.requestLayout()
@@ -601,8 +608,8 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
         main.removeCallbacksAndMessages(null)
         spreadAnim?.cancel(); settleAnim?.cancel(); scroller.forceFinished(true)
         showing = true; busy = false
-        easyRow.visibility = if (Prefs.easyNavigation) VISIBLE else GONE
-        pillRow.visibility = if (Prefs.easyNavigation) GONE else VISIBLE
+        refreshShortcuts()
+        pillRow.visibility = GONE
         saved = savedPages; shelfOpen = false
         spaces = spaceChips; activeSpaceId = activeSpace
         rebuildSpaceChips()
@@ -853,7 +860,7 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
         updateTitles()
         // the pages are dealt out of the button, one after another
         shelf.post {
-            val savedBtn = if (Prefs.easyNavigation) tabCount else this.savedBtn
+            val savedBtn = tabCount
             val b = IntArray(2); savedBtn.getLocationOnScreen(b)
             for (i in 0 until shelfList.childCount) {
                 val r = shelfList.getChildAt(i)
@@ -881,7 +888,7 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
         manageSpacesBtn.visibility = if (spaces.size >= 2) VISIBLE else GONE
         Haptics.tick(this)
         // the pages fly back into the button, the deck comes forward again
-        val savedBtn = if (Prefs.easyNavigation) tabCount else this.savedBtn
+        val savedBtn = tabCount
         val b = IntArray(2); savedBtn.getLocationOnScreen(b)
         val n = shelfList.childCount
         for (i in 0 until n) {
