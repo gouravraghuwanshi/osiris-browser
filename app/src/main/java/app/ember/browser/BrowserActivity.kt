@@ -524,6 +524,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     override fun onStart() { super.onStart(); holdMedia(false) }
 
     override fun onDestroy() {
+        clearTabUndo()
         if (Adblock.onEngineChanged != null) Adblock.onEngineChanged = null
         app.ember.browser.ext.Extensions.onDocStartStorageChanged = null
         app.ember.browser.ext.Extensions.onOpenTabRequest = null
@@ -706,6 +707,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             if (bottomStrip.visibility != vis) bottomStrip.visibility = vis
         }
         wallet.setInsets(top, nav)
+        positionTabUndo()
         peek?.updateInsets(top, nav, left, right)
     }
 
@@ -1229,6 +1231,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             spaceChips = spaceChipInfos(),
             activeSpace = activeSpaceId,
         )
+        positionTabUndo()
     }
 
     override fun islandMediaToggle() {
@@ -1487,10 +1490,88 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             select(t)
         }
     }
+    private var pendingUndo: TabUndo? = null
+    private var undoButton: View? = null
+    private val expireTabUndo = Runnable { clearTabUndo() }
+
+    private fun clearTabUndo(restoring: Boolean = false) {
+        main.removeCallbacks(expireTabUndo)
+        undoButton?.let { root.removeView(it) }
+        undoButton = null
+        if (!restoring) pendingUndo?.let { Thumbs.delete(this, it.tab.key) }
+        pendingUndo = null
+    }
+
+    private fun positionTabUndo() {
+        val button = undoButton ?: return
+        val params = button.layoutParams as FrameLayout.LayoutParams
+        val margin = insetBottom + dp(if (wallet.showing) 148 else 88)
+        if (params.bottomMargin != margin) {
+            params.bottomMargin = margin
+            button.layoutParams = params
+        }
+    }
+
     override fun walletClose(id: Long) {
-        tabs.firstOrNull { it.id == id }?.let { closeTab(it) }
+        val closed = tabs.firstOrNull { it.id == id } ?: return
+        if (closed.pinned) return
+        clearTabUndo()
+        val undo = TabUndo.capture(tabs, closed, current)
+        if (undo != null && !closed.isHome) closed.webView?.let { web ->
+            val state = Bundle()
+            if (runCatching { web.saveState(state) }.getOrNull() != null) undo.tab.saved = state
+        }
+        val lastInSpace = spaceTabs(closed.spaceId).size == 1
+        // Wallet can show another Space while the old tab is still attached.
+        if (lastInSpace && current !== closed && activeSpaceId == closed.spaceId) {
+            openTab(HOME_URL, parent = null, spaceId = closed.spaceId)
+        }
+        closeTab(closed, keepThumb = undo != null)
+        val successor = current
+        val placeholder = successor?.takeIf { lastInSpace && it.isHome && it.spaceId == closed.spaceId }
         if (wallet.showing) wallet.updateSpaceChips(spaceChipInfos(), activeSpaceId)
         updateIsland()
+        saveTabs()
+        if (undo == null) return
+        pendingUndo = undo
+        val colors = Kit.Colors(this)
+        val button = Kit.text(this, "Tab closed   ·   Undo", 15f, colors.ink, Kit.BOLD).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            background = app.ember.browser.ui.rounded(colors.raised, dp(26).toFloat())
+            elevation = dp(8).toFloat()
+            contentDescription = "Undo closing tab"
+            setOnClickListener {
+                if (pendingUndo !== undo) return@setOnClickListener
+                val restored = undo.tab
+                if (spaces.none { it.id == restored.spaceId }) { clearTabUndo(); return@setOnClickListener }
+                clearTabUndo(restoring = true)
+                tabs.add(undo.insertionIndex(tabs), restored)
+                val removeHome = placeholder?.takeIf { it in tabs && it.isHome && !it.pinned && it.webView?.canGoBack() != true }
+                if ((removeHome != null && current === removeHome && activeSpaceId == restored.spaceId) ||
+                    (placeholder == null && undo.shouldSelect(activeSpaceId, current, successor))) select(restored)
+                if (removeHome != null) {
+                    // Switching Wallet Spaces can leave the previous Space's Home attached.
+                    if (current === removeHome) current = null
+                    closeTab(removeHome, selectNext = false)
+                }
+                updateIsland()
+                if (activeSpaceId == restored.spaceId) refreshWalletSpaceDeck()
+                else if (wallet.showing) wallet.updateSpaceChips(spaceChipInfos(), activeSpaceId)
+                saveTabs()
+            }
+        }
+        undoButton = button
+        root.addView(button, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        positionTabUndo()
+        button.announceForAccessibility("Tab closed. Undo available")
+        val timeout = if (Build.VERSION.SDK_INT >= 29) {
+            val manager = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            manager.getRecommendedTimeoutMillis(7000, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS or
+                android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT)
+        } else 7000
+        main.postDelayed(expireTabUndo, timeout.toLong())
     }
     override fun walletPin(id: Long) { tabs.firstOrNull { it.id == id }?.let { togglePin(it) } }
     override fun walletSelectSpace(id: String) {
@@ -1515,6 +1596,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         wallet.setTabs(spTabs.map { cardInfo(it) }, selId, spaceChipInfos(), activeSpaceId)
     }
     override fun walletCloseAll(spaceId: String) {
+        clearTabUndo()
         val targetSpace = Spaces.resolveSpaceId(spaceId, spaces)
         val gone = Spaces.unpinnedInSpace(tabs, targetSpace, { it.spaceId }, { it.pinned })
         if (gone.isEmpty()) { wallet.dismiss(); return }
@@ -1590,6 +1672,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     // a WebView made invisible tells the page it is hidden, and some pause their video.
     override fun walletCovers(on: Boolean) { webContainer.alpha = if (on) 0f else 1f }
     override fun walletDismissed() {
+        positionTabUndo()
         Kit.lightBars(this, !Kit.night(this))
         // If user switched Space inside Wallet without tapping a card, open that Space's active tab.
         val cur = current
@@ -2591,6 +2674,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
 
     private fun deleteSpace(sp: Space) {
         if (!Spaces.canDelete(sp.id)) return
+        if (pendingUndo?.tab?.spaceId == sp.id) clearTabUndo()
         val profileToDelete = profileNameFor(sp.id, incognito = false)
         // 1. Destroy peek WebView if it belongs to this Space (deleteProfile throws if any WebView is live).
         peekTab?.takeIf { it.spaceId == sp.id }?.let { pt ->

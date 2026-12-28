@@ -1030,7 +1030,7 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
         layoutCards(true)
         host.walletClose(id)
         updateTitles()
-        if (cards.isEmpty()) main.postDelayed({ dismiss() }, 220)
+        if (cards.isEmpty()) main.postDelayed({ if (cards.isEmpty() && showing) dismiss() }, 220)
     }
 
     // ================================================================== card design
