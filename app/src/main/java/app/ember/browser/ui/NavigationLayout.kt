@@ -11,6 +11,19 @@ internal object NavigationLayout {
         actions.add(unique.indexOf("menu").takeIf { it >= 0 }?.coerceAtMost(actions.size) ?: actions.size, "menu")
         return actions
     }
+    fun drop(ids: List<String>, id: String, target: String?): List<String>? {
+        if (id == target) return ids
+        val result = ids.toMutableList()
+        val old = result.indexOf(id)
+        val index = result.indexOf(target)
+        if (old >= 0) result.removeAt(old)
+        else if (result.size >= 4) {
+            if (index < 0 || target == "menu") return null
+            result.removeAt(index)
+        }
+        result.add(if (index < 0) result.size else index.coerceAtMost(result.size), id)
+        return result
+    }
     fun direction(dx: Float, dy: Float, distance: Int): String? = when {
         kotlin.math.abs(dx) >= distance && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f -> if (dx < 0) "left" else "right"
         kotlin.math.abs(dy) >= distance && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f -> if (dy < 0) "up" else "down"

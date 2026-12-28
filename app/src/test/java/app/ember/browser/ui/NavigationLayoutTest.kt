@@ -4,6 +4,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NavigationLayoutTest {
+    @Test fun dropReordersOrAdds() {
+        val ids = listOf("tabs", "menu")
+        assertEquals(listOf("tabs", "reload", "menu"), NavigationLayout.drop(ids, "reload", "menu"))
+        assertEquals(listOf("menu", "tabs"), NavigationLayout.drop(ids, "tabs", "menu"))
+    }
+    @Test fun fullPillProtectsMenuAndReplacesOnlyTarget() {
+        val ids = listOf("newtab", "tabs", "back", "menu")
+        assertEquals(null, NavigationLayout.drop(ids, "reload", "menu"))
+        assertEquals(null, NavigationLayout.drop(ids, "reload", null))
+        assertEquals(listOf("newtab", "tabs", "reload", "menu"), NavigationLayout.drop(ids, "reload", "back"))
+    }
     private val available = setOf("menu", "tabs", "reload", "newtab", "back")
     @Test fun menuSurvivesEmptyOrInvalidLayouts() {
         assertEquals(listOf("menu"), NavigationLayout.buttons("", available))

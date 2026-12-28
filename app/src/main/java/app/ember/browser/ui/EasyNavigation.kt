@@ -99,14 +99,29 @@ internal class PillDock(ctx: Context, private val host: IslandHost, private val 
         addView(field, LayoutParams(0, -1, 1f))
     }
     private val actions = linkedMapOf<String, FrameLayout>()
+    var detachedPlus = false
+        private set
     val plus get() = actions["newtab"] ?: actions.getValue("menu")
+    fun clearTouchFeedback() {
+        field.isPressed = false; field.jumpDrawablesToCurrentState()
+        actions.values.forEach { it.isPressed = false; it.jumpDrawablesToCurrentState() }
+    }
+    fun dropTarget(screenX: Float): String? {
+        val location = IntArray(2)
+        return actions.entries.firstOrNull { (_, button) ->
+            button.getLocationOnScreen(location)
+            button.visibility == VISIBLE && screenX >= location[0] && screenX < location[0] + button.width
+        }?.key
+    }
     fun count(n: Int) { actions["tabs"]?.contentDescription = "Open tabs, $n" }
     init { gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(5f), 0, dpi(5f), 0); refresh() }
     fun refresh() {
         removeAllViews(); actions.clear()
         favicon.visibility = if (Prefs.flag("favicon")) VISIBLE else GONE
         addressRow.background = GradientDrawable().apply { cornerRadius = dp(if (Prefs.flag("capsule", false)) 26f else 12f); setColor(Palette.RAISED) }
-        PillActions.buttons().forEach { id ->
+        val buttons = PillActions.buttons()
+        detachedPlus = "newtab" in buttons && Prefs.flag("droplet")
+        buttons.filterNot { detachedPlus && it == "newtab" }.forEach { id ->
             val item = PillActions.items.getValue(id)
             val button = context.dockButton(item.icon, item.title, Palette.INK) { perform(id) }
             if (id == "newtab" || id == "tabs") button.setOnLongClickListener { hold(if (id == "newtab") "plusHold" else "tabsHold") }

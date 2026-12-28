@@ -239,7 +239,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private val plus = FrameLayout(ctx)
     /** Where the + sits on screen (its centre), or null when it's tucked away. */
     fun plusCenter(): IntArray? {
-        val plus = easyDock.plus
+        val plus = if (plusOn(face)) this.plus else easyDock.plus
         if (!plus.isShown || plus.width == 0 || plus.alpha < 0.5f) return null
         val p = IntArray(2); plus.getLocationOnScreen(p)
         return intArrayOf(p[0] + plus.width / 2, p[1] + plus.height / 2)
@@ -405,7 +405,11 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             false
         }
         plus.setOnClickListener { Haptics.tap(it); host.islandCommand(if (scanMode) "scan" else "newtab") }
-        plus.setOnLongClickListener { Haptics.long(it); host.islandCommand("plusmenu"); true }
+        plus.setOnLongClickListener {
+            if (!PillActions.enabled("plusHold")) false else {
+                Haptics.long(it); PillActions.run(host, PillActions.action("plusHold")); true
+            }
+        }
         addView(plus, LayoutParams(dpi(PILL_H), dpi(PILL_H)).apply { marginStart = -dpi(PILL_H) })
         setWillNotDraw(false)
         postDelayed({ updatePlus() }, 420)  // after the window opens, so the drip is seen
@@ -704,7 +708,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         val small = min(sw - dp(70f), dp(300f)) - (if (plusOn(f)) dp(PILL_H + plusGap) else 0f) - mediaW
         val big = min(sw - dp(24f), dp(440f))
         return when (f) {
-            Face.IDLE -> dp(NavigationLayout.dockWidth((if (dockWindow > 0) dockWindow.toFloat() else sw) / dp(1f), mediaW / dp(1f)).coerceAtMost(if (prefs.flag("compact", false)) 280f else 400f)) to dp(prefs.dockHeight.toFloat())
+            Face.IDLE -> dp(NavigationLayout.dockWidth((if (dockWindow > 0) dockWindow.toFloat() else sw) / dp(1f), mediaW / dp(1f)).coerceAtMost(if (prefs.flag("compact")) 280f else 400f).let { (it - if (plusOn(f)) PILL_H + plusGap else 0f).coerceAtLeast(0f) }) to dp(prefs.dockHeight.toFloat())
             Face.MINI -> dp(170f) to dp(28f)
             Face.MEDIA -> (if (downloadOn) small - dp(PILL_H + 8f) else small) to dp(PILL_H)
             Face.DOWNLOAD -> small to dp(PILL_H)
@@ -854,7 +858,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         }
     }
 
-    private fun plusOn(f: Face) = f == Face.MEDIA
+    private fun plusOn(f: Face) = (f == Face.IDLE || f == Face.MEDIA) && easyDock.detachedPlus
 
     // ------------------------------------------------------------------ the + droplet
     // The + is a drop of the pill: it swells out of the pill's right end joined by a liquid neck,
@@ -893,7 +897,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private val dripWhenPill = object : Runnable {
         override fun run() {
             if (dropWant == 0f) return
-            if (card.curH > dp(PILL_H + 6f) || card.curW > target(face).first + dp(24f)) postOnAnimation(this)
+            if (card.curH > target(face).second + dp(6f) || card.curW > target(face).first + dp(24f)) postOnAnimation(this)
             else emerge()
         }
     }
@@ -924,7 +928,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     }
 
     fun setHomeKey(key: Long) {
-        setScan(key >= 0)
+        setScan(false)
         if (key == homeKey) return
         homeKey = key
         val gap = if (key >= 0) 8f else 5f
@@ -1110,6 +1114,8 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private fun startJelly(axis: Int, downRawX: Float) {
         if (card.width <= 0 || card.height <= 0 || face.big) return
         stopJellyImmediately()
+        // Never bake the fading pressed-state ripple into the stretched bitmap.
+        easyDock.clearTouchFeedback()
         // Capture the crisp, un-squished resting capsule right before dragging begins.
         card.cancelSpring(Spring.SCALE_X)
         card.cancelSpring(Spring.SCALE_Y)
