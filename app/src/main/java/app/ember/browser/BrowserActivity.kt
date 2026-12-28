@@ -138,7 +138,20 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     private val tabs = ArrayList<Tab>()
     private var spaces: List<Space> = listOf(Spaces.defaultSpace())
     private var activeSpaceId: String = Spaces.DEFAULT_ID
+        set(value) {
+            if (field != value) resetSuggestionSession()
+            field = value
+        }
     private var current: Tab? = null
+        set(value) {
+            if (field !== value) resetSuggestionSession()
+            field = value
+        }
+    private var searchAllSpaces = false
+    private fun resetSuggestionSession() {
+        searchAllSpaces = false
+        if (::suggestions.isInitialized) suggestions.reset()
+    }
     private val multiProfileOk by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
     private val spaceIdRng = java.security.SecureRandom()
 
@@ -309,7 +322,9 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         suggestions.iconFor = { h ->
             val e = Prefs.searchEngine
             if (Uri.parse(e.search).host?.removePrefix("www.") == h) EngineIcons.get(this, e) {}
-            else tabs.firstOrNull { it.favicon != null && it.host?.removePrefix("www.")?.removePrefix("m.") == h }?.favicon
+            else if (current?.incognito != false) null
+            else tabs.firstOrNull { !it.incognito && (searchAllSpaces || it.spaceId == activeSpaceId) &&
+                it.favicon != null && it.host?.removePrefix("www.")?.removePrefix("m.") == h }?.favicon
                 ?: savedIcon(h) { suggestions.notifyDataSetChanged() }
         }
         Thumbs.warm(this)
@@ -994,7 +1009,11 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         s.show()
     }
 
-    private fun commands(): List<Pair<String, String>> = actions().map { it.id to it.label }
+    private fun commands(): List<Pair<String, String>> {
+        val list = actions().map { it.id to it.label }
+        if (current?.incognito != false || spaces.size < 2) return list
+        return list + ("allspaces" to "Search across all Spaces (this session)")
+    }
 
     override fun islandOpenActions() {
         island.openActions(buildMenuSpec())
@@ -1008,6 +1027,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             scrim.animate().alpha(0f).setDuration(180).withEndAction { scrim.visibility = View.GONE }.start()
         }
         if (face == Face.ADDRESS) suggestions.commands = commands()
+        else if (::suggestions.isInitialized) resetSuggestionSession()
         blurPage(dim)
         updateLift()
     }
@@ -1066,7 +1086,10 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     override fun islandAddressChanged(text: String) {
         val cur = UrlUtil.display(current?.url)
         // Don't suggest for the unchanged current URL.
-        suggestions.query(if (text == cur) "" else text, current?.incognito == true)
+        val tab = current ?: return resetSuggestionSession()
+        if (tab.spaceId != activeSpaceId) return resetSuggestionSession()
+        if (text.startsWith(">")) suggestions.commands = commands()
+        suggestions.query(if (text == cur) "" else text, SuggestionScope(activeSpaceId, tab.incognito, searchAllSpaces))
     }
 
     override fun islandAddressSubmit(text: String) {
@@ -1259,6 +1282,14 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
 
     override fun islandCommand(id: String) {
         val t = current
+        if (id == "allspaces") {
+            if (t == null || t.incognito || island.face != Face.ADDRESS) return
+            suggestions.reset()
+            searchAllSpaces = true
+            island.addressInput.setText("")
+            island.addressInput.requestFocus()
+            return
+        }
         if (id.startsWith("engine:")) {
             runCatching { SearchEngine.valueOf(id.removePrefix("engine:")) }.getOrNull()?.let { Prefs.searchEngine = it }
             updateIsland()

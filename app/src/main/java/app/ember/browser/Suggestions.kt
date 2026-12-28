@@ -46,7 +46,14 @@ class Suggestions(
     /** A logo for a site we already know (an open tab's favicon, the search engine's logo), or null. */
     var iconFor: (host: String) -> android.graphics.Bitmap? = { null }
 
-    fun query(q: String, incognito: Boolean) {
+    fun reset() {
+        generation++
+        pendingRemote?.let { main.removeCallbacks(it) }
+        pendingRemote = null
+        applyItems(emptyList())
+    }
+
+    internal fun query(q: String, scope: SuggestionScope) {
         val gen = ++generation
         pendingRemote?.let { main.removeCallbacks(it); pendingRemote = null }
         if (q.startsWith(">")) {
@@ -57,26 +64,26 @@ class Suggestions(
             return
         }
         if (q.isBlank()) {
-            if (incognito) {
+            if (!scope.allowHistory) {
                 applyItems(emptyList())
                 return
             }
             // Nothing typed yet: recent sites, so the panel is never an empty sheet.
             runIo {
                 if (gen != generation) return@runIo
-                val recent = Db.history("", 40).filter { it.url.startsWith("http") }.distinctBy { it.url }.take(5)
+                val recent = Db.history("", 40, spaceId = scope.historyFilter).filter { it.url.startsWith("http") }.distinctBy { it.url }.take(5)
                     .map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url.removePrefix("https://").removePrefix("www.")) }
                 post(gen, recent.reversed())
             }
             return
         }
-        val needRemote = Prefs.searchSuggestions && !incognito
+        val needRemote = scope.allowRemote(Prefs.searchSuggestions)
         // Fetch local immediately; only publish local-only when we have nothing on screen or
         // remote suggestions are off. Otherwise wait briefly for the debounced merged result so
         // typing doesn't shrink/flash the dropdown twice per character.
         runIo {
             if (gen != generation) return@runIo
-            val local = Db.suggest(q, 4).map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url) }
+            val local = Db.suggest(q, scope, 4).map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url) }
             if (!needRemote) {
                 post(gen, local.reversed())
             } else if (items.isEmpty() && local.isNotEmpty()) {
@@ -87,7 +94,7 @@ class Suggestions(
         val task = Runnable {
             runIo {
                 if (gen != generation) return@runIo
-                val local = Db.suggest(q, 4).map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url) }
+                val local = Db.suggest(q, scope, 4).map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url) }
                 val remote = fetchRemote(q)
                 if (gen != generation) return@runIo
                 val merged = local + remote.filter { r -> local.none { it.text.equals(r, ignoreCase = true) } }.take(5).map { Suggestion(it, null) }

@@ -193,13 +193,14 @@ object Db {
     }
 
     /** Suggestions for the address bar: bookmarks first, then most visited history. */
-    fun suggest(q: String, limit: Int = 5): List<Entry> {
+    internal fun suggest(q: String, scope: app.ember.browser.SuggestionScope, limit: Int = 5): List<Entry> {
         if (q.isBlank()) return emptyList()
         val like = likeArg(q)
         val b = query("SELECT id,url,title,created FROM bookmarks WHERE url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\' LIMIT $limit", like)
+        if (!scope.allowHistory) return b.distinctBy { it.url }
         val hh = query(
-            "SELECT id,url,title,last FROM history WHERE url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\' ORDER BY visits DESC, last DESC LIMIT $limit",
-            like,
+            "SELECT id,url,title,last FROM history WHERE ${scope.historyMatch()} ORDER BY visits DESC, last DESC LIMIT $limit",
+            scope.historyFilter?.let { arrayOf(like, it) } ?: arrayOf(like),
         )
         return (b + hh).distinctBy { it.url }.take(limit)
     }
