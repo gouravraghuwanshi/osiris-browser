@@ -317,8 +317,19 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         island.suggestList.adapter = suggestions
         island.suggestList.setOnItemClickListener { _, v, pos, _ ->
             Haptics.tap(v)
-            val s = suggestions.getItem(pos)
+            val s = v.tag as? Suggestion ?: return@setOnItemClickListener
+            if (pos !in 0 until suggestions.count || suggestions.getItem(pos) != s) return@setOnItemClickListener
             when {
+                s.tabId != null -> {
+                    val source = current ?: return@setOnItemClickListener
+                    val target = tabs.firstOrNull { it.id == s.tabId && it.url == s.url &&
+                        OpenTabSearch.eligible(it, source, activeSpaceId) }
+                    if (target == null) islandAddressChanged(island.addressInput.text.toString())
+                    else {
+                        island.rest()
+                        select(target)
+                    }
+                }
                 s.cmd != null -> islandCommand(s.cmd)
                 else -> navigate(s.url ?: s.text)
             }
@@ -1008,6 +1019,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             scrim.animate().alpha(0f).setDuration(180).withEndAction { scrim.visibility = View.GONE }.start()
         }
         if (face == Face.ADDRESS) suggestions.commands = commands()
+        else if (::suggestions.isInitialized) suggestions.clearSession()
         blurPage(dim)
         updateLift()
     }
@@ -1066,7 +1078,9 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     override fun islandAddressChanged(text: String) {
         val cur = UrlUtil.display(current?.url)
         // Don't suggest for the unchanged current URL.
-        suggestions.query(if (text == cur) "" else text, current?.incognito == true)
+        val source = current ?: return suggestions.clearSession()
+        val query = if (text == cur) "" else text
+        suggestions.query(query, source.incognito, OpenTabSearch.matches(tabs, source, activeSpaceId, query))
     }
 
     override fun islandAddressSubmit(text: String) {
@@ -1657,6 +1671,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
 
     private fun select(t: Tab) {
         val prev = current
+        if (prev !== t && ::suggestions.isInitialized) suggestions.clearSession()
         if (prev === t && t.webView?.parent != null) return
         prev?.let { p ->
             captureThumb(p)

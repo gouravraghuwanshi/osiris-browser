@@ -9,6 +9,7 @@ Living master list of **everything currently implemented** in OSIRIS (`app.ember
 ## Core & Navigation
 - **Minimal Android browser** built on System WebView + Rust `adblock-jni` (plain Android Views, no Compose/AppCompat/Material; minSdk 26, targetSdk 35).
 - **Address bar & search engines** — Google, DuckDuckGo, Brave Search, Bing, Startpage, and Custom (`%s` template); quick engine switching from the pill logo.
+- **Switch to tab** — address-bar typing matches up to three other open web tabs by title or URL within the active Space and browsing mode. Tap a labeled match to switch instead of navigating. Exact matches appear nearest the input; duplicate URLs favor recent tabs. Enter still navigates normally.
 - **Debounced search suggestions & command bar** — local bookmarks/history + debounced (`160ms`) remote suggestions without flicker; trailing `↙` insert button fills the pill without submitting; `>` prefix runs quick commands.
 - **Default-browser & link intents** — `VIEW` (`http`/`https`), `WEB_SEARCH`, `SEND`, and `PROCESS_TEXT`; skips replays on recreation/Recents while allowing the same link to reopen on a fresh cold start.
 - **External app links (`intent://`, `market://`, app schemes)** — prompts before leaving OSIRIS, clamps parsed `intent://` actions to `ACTION_VIEW`, filters dangerous `intent.data` / `browser_fallback_url` schemes, supports `browser_fallback_url` and Play Store fallback, and closes empty launcher tabs.

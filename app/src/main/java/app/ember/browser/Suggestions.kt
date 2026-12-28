@@ -22,7 +22,7 @@ import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 /** One row in the address bar dropdown. url == null means "search for text". */
-data class Suggestion(val text: String, val url: String?, val sub: String = "", val cmd: String? = null)
+data class Suggestion(val text: String, val url: String?, val sub: String = "", val cmd: String? = null, val tabId: Long? = null)
 
 /** Address bar suggestions from bookmarks/history plus debounced search engine suggestions. */
 class Suggestions(
@@ -46,8 +46,21 @@ class Suggestions(
     /** A logo for a site we already know (an open tab's favicon, the search engine's logo), or null. */
     var iconFor: (host: String) -> android.graphics.Bitmap? = { null }
 
-    fun query(q: String, incognito: Boolean) {
+    private var tabMatches = emptyList<Suggestion>()
+
+    fun clearSession() {
+        generation++
+        pendingRemote?.let { main.removeCallbacks(it) }
+        pendingRemote = null
+        tabMatches = emptyList()
+        applyItems(emptyList())
+    }
+
+    fun query(q: String, incognito: Boolean, matches: List<Suggestion> = emptyList()) {
         val gen = ++generation
+        val hadTabs = tabMatches.isNotEmpty()
+        tabMatches = matches
+        if (hadTabs || matches.isNotEmpty()) applyItems(matches.asReversed())
         pendingRemote?.let { main.removeCallbacks(it); pendingRemote = null }
         if (q.startsWith(">")) {
             val f = q.removePrefix(">").trim().lowercase()
@@ -71,6 +84,7 @@ class Suggestions(
             return
         }
         val needRemote = Prefs.searchSuggestions && !incognito
+        val publishLocal = items.isEmpty() || matches.isNotEmpty()
         // Fetch local immediately; only publish local-only when we have nothing on screen or
         // remote suggestions are off. Otherwise wait briefly for the debounced merged result so
         // typing doesn't shrink/flash the dropdown twice per character.
@@ -79,7 +93,7 @@ class Suggestions(
             val local = Db.suggest(q, 4).map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url) }
             if (!needRemote) {
                 post(gen, local.reversed())
-            } else if (items.isEmpty() && local.isNotEmpty()) {
+            } else if (publishLocal && local.isNotEmpty()) {
                 post(gen, local.reversed())
             }
         }
@@ -108,7 +122,7 @@ class Suggestions(
 
     private fun post(gen: Int, list: List<Suggestion>) = main.post {
         if (gen != generation) return@post
-        applyItems(list)
+        applyItems(OpenTabSearch.merge(list, tabMatches))
     }
 
     private fun applyItems(list: List<Suggestion>) {
@@ -193,10 +207,12 @@ class Suggestions(
             )
         }
         val s = items[p]
+        row.tag = s
         val tile = row.getChildAt(0) as app.ember.browser.ui.FavView
         val uri = s.url?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
         val host = uri?.host?.removePrefix("www.")?.removePrefix("m.")
         when {
+            s.tabId != null -> tile.setIcon(Palette.ACCENT, R.drawable.ic_tabs)
             s.cmd != null -> tile.setIcon(Palette.ACCENT, R.drawable.ic_chevron_right)
             host.isNullOrEmpty() -> tile.setIcon(0, R.drawable.ic_search, soft)
             else -> {
@@ -214,11 +230,12 @@ class Suggestions(
         (texts.getChildAt(0) as TextView).apply { text = s.text; setTextColor(ink) }
         (texts.getChildAt(1) as TextView).apply {
             setTextColor(soft)
-            text = if (host != null) (host + (uri.path ?: "")).trimEnd('/') else s.sub
+            val detail = if (host != null) (host + (uri.path ?: "")).trimEnd('/') else s.sub
+            text = if (s.tabId != null) "Switch to tab · $detail" else detail
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
         val insertBtn = row.getChildAt(2) as ImageView
-        if (s.cmd != null) {
+        if (s.cmd != null || s.tabId != null) {
             insertBtn.visibility = View.GONE
             insertBtn.setOnClickListener(null)
         } else {
