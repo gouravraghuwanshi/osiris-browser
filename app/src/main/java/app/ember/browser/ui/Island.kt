@@ -86,6 +86,7 @@ interface IslandHost {
     fun islandAddressChanged(text: String)
     fun islandAddressSubmit(text: String)
     fun islandSwipeTab(dir: Int)
+    fun islandPageHistory(dir: Int)
     fun islandOpenTabs()
     /** Pill swiped down: save the page for later, or (on home) search. */
     fun islandSwipeDown()
@@ -704,7 +705,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         val small = min(sw - dp(70f), dp(300f)) - (if (plusOn(f)) dp(PILL_H + plusGap) else 0f) - mediaW
         val big = min(sw - dp(24f), dp(440f))
         return when (f) {
-            Face.IDLE -> if (easy) dp(NavigationLayout.dockWidth((if (dockWindow > 0) dockWindow.toFloat() else sw) / dp(1f), mediaW / dp(1f))) to dp(54f) else idleWidth(small) to dp(PILL_H)
+            Face.IDLE -> if (easy) dp(NavigationLayout.dockWidth((if (dockWindow > 0) dockWindow.toFloat() else sw) / dp(1f), mediaW / dp(1f))) to dp(app.ember.browser.data.Prefs.dockHeight.toFloat()) else idleWidth(small) to dp(PILL_H)
             Face.MINI -> dp(170f) to dp(28f)
             Face.MEDIA -> (if (downloadOn) small - dp(PILL_H + 8f) else small) to dp(PILL_H)
             Face.DOWNLOAD -> small to dp(PILL_H)
@@ -802,6 +803,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         easy = app.ember.browser.data.Prefs.easyNavigation
         classicDock.visibility = if (easy) GONE else VISIBLE
         easyDock.visibility = if (easy) VISIBLE else GONE
+        easyDock.refresh()
         if (easy) setReading(false)
         updatePlus()
         updateBrackets()

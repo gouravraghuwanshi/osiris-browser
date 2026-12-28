@@ -100,7 +100,7 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
         section()
         row(R.drawable.ic_palette, "Theme", Prefs.theme.label) { pickTheme() }
         row(R.drawable.ic_tabs, "Navigation", if (Prefs.easyNavigation) "Easy navigation" else "Default pill") {
-            (act as? BrowserActivity)?.chooseNavigation { if (visible) build() }
+            (act as? BrowserActivity)?.let { navigationSettings(it) { if (visible) build() } }
         }
         if (!Prefs.easyNavigation) toggle(R.drawable.ic_reader, "Shrink while reading", Prefs.shrinkWhileReading) { Prefs.shrinkWhileReading = it }
         toggle(R.drawable.ic_lift_up, "Lift page above pill", Prefs.liftPage) { Prefs.liftPage = it; (act as? app.ember.browser.BrowserActivity)?.applyLift() }

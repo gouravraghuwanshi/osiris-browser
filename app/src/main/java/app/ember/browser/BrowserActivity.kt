@@ -485,6 +485,13 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     /** Refresh pill swipe-bracket visibility live after toggling pill gestures. */
     fun applyPillGestures() = island.refreshGestureSetting()
 
+    fun refreshNavigation() {
+        island.refreshNavigation()
+        applyInsets(insetTop, insetBottom, insetNav)
+        updateIsland()
+        updateLift()
+    }
+
     private var pendingNavigationIntro = false
     private var choosingNavigation = false
     fun chooseNavigation(done: () -> Unit) {
@@ -493,9 +500,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         val picker = Sheet(this, "Choose navigation", "Change this anytime in Settings → Navigation.")
         fun choose(easy: Boolean) {
             Prefs.easyNavigation = easy
-            island.refreshNavigation()
-            updateIsland()
-            updateLift()
+            refreshNavigation()
             picker.dismiss()
         }
         picker.add(app.ember.browser.ui.navigationChoice(this, false) { choose(false) })
@@ -719,7 +724,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             swipe.setPadding(left, top, right, swipeBottom)
         }
         val lp = island.layoutParams as FrameLayout.LayoutParams
-        val m = bottom + dp(12)
+        val m = bottom + dp(if (Prefs.easyNavigation) Prefs.dockGap else 12)
         if (lp.bottomMargin != m || lp.leftMargin != left || lp.rightMargin != right) {
             lp.bottomMargin = m; lp.leftMargin = left; lp.rightMargin = right
             island.layoutParams = lp
@@ -1106,6 +1111,17 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             return
         }
         navigate(s)
+    }
+
+    override fun islandPageHistory(dir: Int) {
+        val tab = current ?: return
+        val web = tab.webView
+        if (web == null || !web.canGoBackOrForward(dir)) {
+            island.flash(if (dir < 0) "No previous page" else "No next page")
+            return
+        }
+        tab.jump = true
+        web.goBackOrForward(dir)
     }
 
     override fun islandSwipeTab(dir: Int) {
@@ -3285,8 +3301,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             customView == null &&
             !island.isReading &&
             (Prefs.liftFor(t.host) ?: Prefs.liftPage)
-        // Keep 12dp below and 10dp above either dock.
-        val clearance = dp(app.ember.browser.ui.NavigationLayout.clearance(Prefs.easyNavigation))
+        val clearance = dp(app.ember.browser.ui.NavigationLayout.clearance(Prefs.easyNavigation, Prefs.dockHeight, Prefs.dockGap))
         val want = if (on) clearance else 0
         if (on == liftOn && (!on || barInsetPx == want)) {
             main.removeCallbacks(liftRetry)

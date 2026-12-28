@@ -140,6 +140,22 @@ object Prefs {
         get() = p.getBoolean("easyNavigation", false)
         set(v) = p.edit().putBoolean("easyNavigation", v).apply()
 
+    var dockHeight: Int
+        get() = p.getInt("dockHeight", 42).coerceIn(38, 54)
+        set(v) = p.edit().putInt("dockHeight", v).apply()
+    var dockGap: Int
+        get() = p.getInt("dockGap", 6).coerceIn(2, 16)
+        set(v) = p.edit().putInt("dockGap", v).apply()
+    var dockSwipe: String
+        get() = p.getString("dockSwipe", "TABS") ?: "TABS"
+        set(v) = p.edit().putString("dockSwipe", v).apply()
+    var dockUp: Boolean
+        get() = p.getBoolean("dockUp", true)
+        set(v) = p.edit().putBoolean("dockUp", v).apply()
+    var dockThreshold: Int
+        get() = p.getInt("dockThreshold", 48).coerceIn(32, 72)
+        set(v) = p.edit().putInt("dockThreshold", v).apply()
+
     var seenVersion: String
         get() = p.getString("seenVersion", "") ?: ""
         set(v) = p.edit().putString("seenVersion", v).apply()

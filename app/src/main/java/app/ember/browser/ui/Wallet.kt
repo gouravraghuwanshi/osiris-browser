@@ -278,7 +278,10 @@ class Wallet(ctx: Context, private val host: WalletHost) : FrameLayout(ctx) {
 
     fun setInsets(top: Int, bottomInset: Int) {
         header.setPadding(dpi(22f), dpi(16f) + top, dpi(16f), dpi(8f))
-        (bottom.layoutParams as LayoutParams).bottomMargin = dpi(20f) + bottomInset
+        (bottom.layoutParams as LayoutParams).bottomMargin = dpi(if (Prefs.easyNavigation) Prefs.dockGap.toFloat() else 20f) + bottomInset
+        easyRow.layoutParams.height = dpi(Prefs.dockHeight.toFloat())
+        easyRow.getChildAt(0).layoutParams.width = dpi(Prefs.dockHeight.toFloat().coerceAtLeast(48f))
+        easyRow.requestLayout()
         bottom.requestLayout()
     }
 
