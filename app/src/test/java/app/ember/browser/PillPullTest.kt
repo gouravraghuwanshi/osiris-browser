@@ -19,8 +19,10 @@ class PillPullTest {
         assertFalse(PillPull.wallet(40f, 0f))
         assertTrue(PillPull.wallet(42f, 0f))
         assertFalse(PillPull.detent(72f, 0f))
-        assertTrue(PillPull.detent(73f, 100f))
-        assertFalse(PillPull.detent(73f, 360f))
+        assertFalse(PillPull.detent(96f, 100f))
+        assertTrue(PillPull.detent(97f, 100f))
+        assertFalse(PillPull.detent(97f, 360f))
+        assertTrue(PillPull.wallet(PillPull.HOLD_DP, 0f))
     }
     @Test fun retreatCancelsEvenBelowStart() {
         assertFalse(PillPull.retreat(30f))

@@ -1361,7 +1361,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private fun fanFire() {
         if (!fanArmed || fanActive || takeover != null) return
         if (face != Face.IDLE && face != Face.MINI && face != Face.MEDIA) return
-        if (fanLastY - sy >= -dp(30f)) return
+        if (fanLastY - sy >= -dp(PillPull.HOLD_DP)) return
         fanArmed = false
         main.removeCallbacks(longPress); main.removeCallbacks(fanDwell); main.removeCallbacks(fanDetentCheck)
         if (host.islandSpaceFanStart(fanLastX, fanLastY)) {
@@ -1374,7 +1374,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private val fanDwell = Runnable { fanFire() }
     /** Fast upward flicks cross the detent in <100ms: re-check after 110ms so a flick that
      *  releases first still opens Wallet instead of the fan. */
-    private val fanDetentCheck = Runnable { if (sy - fanLastY > dp(72f)) fanFire() }
+    private val fanDetentCheck = Runnable { if (sy - fanLastY > dp(PillPull.FAN_DP)) fanFire() }
     private fun fanUpVelocity(): Float {
         vt?.computeCurrentVelocity(1000)
         return vt?.yVelocity ?: 0f
@@ -1539,13 +1539,13 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
                         // Pull-through detent: slow deliberate pull fires immediately, no freeze needed.
                         fanArmed = true
                         fanFire()
-                    } else if (canFan && dy < -dp(30f)) {
+                    } else if (canFan && dy < -dp(PillPull.HOLD_DP)) {
                         if (!fanArmed) {
                             fanArmed = true
                             main.removeCallbacks(fanDwell)
                             main.postDelayed(fanDwell, 150)
                         }
-                        if (dy < -dp(72f)) {
+                        if (dy < -dp(PillPull.FAN_DP)) {
                             // Crossed detent fast: likely a Wallet flick — verify finger is still down in 110ms.
                             main.removeCallbacks(fanDetentCheck)
                             main.postDelayed(fanDetentCheck, 110)
