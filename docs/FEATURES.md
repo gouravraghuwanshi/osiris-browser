@@ -8,7 +8,7 @@ Living master list of **everything currently implemented** in OSIRIS (`app.ember
 
 ## Core & Navigation
 - **Minimal Android browser** built on System WebView + Rust `adblock-jni` (plain Android Views, no Compose/AppCompat/Material; minSdk 26, targetSdk 35).
-- **Address bar & search engines** — Google, DuckDuckGo, Brave Search, Bing, Startpage, and Custom (`%s` template); quick engine switching from the pill logo.
+- **Address bar & search engines** — Google, DuckDuckGo, Brave Search, Bing, Startpage, and Custom (`%s` template); tap the engine icon in the expanded address bar to switch engines.
 - **Debounced search suggestions & command bar** — local bookmarks/history + debounced (`160ms`) remote suggestions without flicker; trailing `↙` insert button fills the pill without submitting; `>` prefix runs quick commands.
 - **Default-browser & link intents** — `VIEW` (`http`/`https`), `WEB_SEARCH`, `SEND`, and `PROCESS_TEXT`; skips replays on recreation/Recents while allowing the same link to reopen on a fresh cold start.
 - **External app links (`intent://`, `market://`, app schemes)** — prompts before leaving OSIRIS, clamps parsed `intent://` actions to `ACTION_VIEW`, filters dangerous `intent.data` / `browser_fallback_url` schemes, supports `browser_fallback_url` and Play Store fallback, and closes empty launcher tabs.
@@ -21,24 +21,52 @@ Living master list of **everything currently implemented** in OSIRIS (`app.ember
 
 ## Floating Pill ("Island") & Gestures
 
-- **Settings → Customize pill** — a single browsing pill with an interactive preview that simulates actions. Five editable button layouts (OSIRIS, Minimal, Classic, Power user and One-handed), up to four controls including a permanent Quick Actions menu, and independent Wallet shortcuts. Tap a button row to move or remove it. Narrow windows prioritize the address and menu. Reset restores controls, not browsing data.
-- **Appearance and motion** — height 38/42/48/54dp, gap 2/6/12dp, compact width, alignment, capsule corners, favicon and title/domain. Defaults are 42dp and 6dp, always visible. Optional reading collapse, stretching (on by default), shared spring motion, tab slide and shared haptics.
-- **Gestures** — assign actions or Off individually for left/right/up/down, address hold and double tap, + hold and Wallet hold. Default swipes change tabs and open Wallet; down and double tap start off. Distance 32/48/72dp. Existing V2 size, spacing and horizontal history preferences migrate on upgrade.
+### Settings → Customize pill
+
+One browsing pill replaces the Default pill and Easy navigation modes. Tap the address to search or enter a URL. The default buttons are **+**, **Wallet** and **•••** (Quick Actions). Changes apply immediately. Tap or swipe the preview to see the action name without navigating, opening tabs or changing the current page.
+
+- **Presets** — OSIRIS (default), Minimal (menu only), Classic (Back, Forward, Wallet and menu), Power user (Reload, Toggle bookmark, Wallet and menu) and One-handed (buttons before the address). Presets change the button layout and compact width, not gesture assignments.
+- **Appearance** — choose height (38, **42**, 48 or 54dp), bottom gap (2, **6** or 12dp), left/center/right alignment, compact width, capsule corners, website icon and title instead of domain. Height and gap also apply to Wallet.
+- **Buttons** — tap **Add button** to choose a shortcut. Tap an existing row for **Move earlier**, **Move later** or **Remove**. At most four buttons fit, including the permanent Quick Actions menu. Remove a shortcut to make room for another. Narrow windows hide extra buttons without deleting the layout. **Buttons before address** moves the whole group.
+- **Motion & reading** — pill stretching, shared spring motion, tab slide and shared haptics start on. Turn off **Pill stretching** to keep swipes without the elastic effect. Turning off **Spring motion** also disables stretching and tab slides. **Shrink while reading** starts off.
+- **Restore defaults** — resets pill and Wallet controls after confirmation, without deleting tabs or browsing data. On upgrade, V2 sizing, spacing, swipe distance and tab/history choices carry over. Former Default pill users start with + and the menu and retain their reading preference.
+
+### Gesture assignments
+
+Choose **Gestures**, tap an input and select an action or **Off**. These are fresh-install defaults:
+
+| Input on the browsing pill | Default action |
+|---|---|
+| Swipe left / right | Next / previous tab in the active Space |
+| Swipe up | Open Wallet |
+| Swipe down | Off |
+| Hold address | Quick Actions |
+| Double tap address | Off |
+| Hold + | New tab menu (Incognito and QR options) |
+| Hold Wallet | Off |
+| Pull up and hold | Spaces, controlled separately |
+
+Choose a swipe distance of 32, **48** or 72dp. At 48dp, a fast upward flick can also trigger the assigned swipe-up action. For tap-only browsing, turn off each input, including **Pull up and hold for Spaces**. The **•••** menu remains accessible.
+
+Buttons and assignable gestures share actions for tab switching, page history, reload, bookmarks, downloads, saving for later, sharing, copying links, QR scanning, finding text, reading, translation, desktop mode, Shield, moving a tab to a Space, Settings and Customize pill. Some actions require a webpage or another Space.
+
+### Pill behavior
 - **One UI 9.5 live pill** (`ui/Island.kt`) — morphs between `IDLE`, `MINI` (reading), `MEDIA`, `DOWNLOAD`, `FLASH`, `ASK`, `FIND`, `ADDRESS`, `SHIELD`, and `ACTIONS` faces with spring animations and API 31+ background blur.
 - **History controls** — assign Back or Forward to buttons or swipes. Reaching either end of history leaves the current tab open.
-- **Tab-swipe gestures & liquid jelly feedback** — swipe pill sideways to switch tabs within the active Space; subtle `(` `)` brackets hint at neighbors in their site color. While actively dragging in any direction, the pill responds with a live `24×6` `drawBitmapMesh` jelly warp through an AA capsule-masked `RenderNode` with directional blur (API 31+, blur-free fallback on API 26–30), rubber-band resistance, volume-preserving squash/stretch, liquid neck lag on the `+` drop, and bracket stretch, then springs back cleanly at rest.
+- **Tab-swipe gestures & liquid jelly feedback** — swipe pill sideways to switch tabs within the active Space; subtle `(` `)` brackets hint at neighbors in their site color. While actively dragging in any direction, the pill responds with a live `24×6` `drawBitmapMesh` jelly warp through an AA capsule-masked `RenderNode` with directional blur (API 31+, blur-free fallback on API 26–30), rubber-band resistance, volume-preserving squash/stretch, and bracket stretch, then springs back cleanly at rest.
 - **Optional swipe down to Read Later** — saves current page to the Read Later shelf/widget.
-- **Quick Actions bottom-sheet menus** — hold pill for redesigned, one-handed bottom-sheet menus capped cleanly with a drag handle. **Webpage menu:** domain/favicon header + Shield & Edit circles, zoom stepper pill, swipeable 2-page `2×4` grid (`Page` / `Tools`) with combined Bookmarks tile (tap = list, hold = toggle save), hairline divider, and elevated Thumb Dock (`+` hold → Incognito, Reload, split Share / Copy with `UrlUtil.clean()` and morphing checkmark; `"Share / Copy"` toggle controls the pill cleanly). Middle menu content scrolls cleanly in landscape/split-screen while header and Thumb Dock stay pinned. **Home menu:** `QUICK ACTIONS` + Edit header and symmetrical `2×4` grid anchored to the thumb zone.
+- **Quick Actions bottom-sheet menus** — tap **•••** or, by default, hold the address for one-handed bottom-sheet menus capped cleanly with a drag handle. **Webpage menu:** domain/favicon header + Shield & Edit circles, zoom stepper pill, swipeable 2-page `2×4` grid (`Page` / `Tools`) with combined Bookmarks tile (tap = list, hold = toggle save), hairline divider, and elevated Thumb Dock (`+` hold → Incognito, Reload, split Share / Copy with `UrlUtil.clean()` and morphing checkmark; `"Share / Copy"` toggle controls the pill cleanly). Middle menu content scrolls cleanly in landscape/split-screen while header and Thumb Dock stay pinned. **Home menu:** `QUICK ACTIONS` + Edit header and symmetrical `2×4` grid anchored to the thumb zone.
 - **New tab button** — tap + to create a tab, hold for Incognito / QR by default.
 - **Deferred pill color transition** — keeps the previous page's color while loading and smoothly cross-fades (`260ms`) once the new page paints its first visible frame (`onPageCommitVisible` / `readPageInfo`).
 - **Funky pill flashes** — pill feedback messages rendered in `Kit.FUNKY` (Unbounded).
 - **Bottom-bar settle mode** — detects flush bottom bars/inputs and lifts web content above the pill (with per-site override).
 - **Shrink while reading** — collapses into a compact reading capsule with progress fill while scrolling down.
 - **Space indicator dot** — colored dot on the pill tile when browsing in a non-default Space (with pop spring on switch).
-- **Swipe-up-and-hold Space fan** (`ui/SpaceFanOverlay.kt`) — quick flick opens Wallet; pulling up past a `96dp` slow detent (or pausing `150ms` or `350ms` past `60dp` when enabled) blooms Space orbs from the finger (uppercase initial + isolated shield badge, arc clamped inside screen edges) to switch Spaces, or a single **`+` New Space** orb when only the default Space exists; releasing on empty space cancels, and a fast flick still opens Wallet.
+- **Swipe-up-and-hold Space fan** (`ui/SpaceFanOverlay.kt`) — when enabled, pull slowly past `96dp` or hold past `60dp` for `150ms` (`350ms` with **Longer Spaces hold**) to show Space orbs (uppercase initial + isolated shield badge, arc clamped inside screen edges) to switch Spaces, or a single **`+` New Space** orb when only the default Space exists; releasing on empty space cancels.
 - **First launch** — a dismissible introduction offers customization without requiring a mode choice.
 
 ## Tabs, Wallet Deck & Spaces
+- **Settings → Customize pill → Wallet buttons** — independently add, remove or reorder up to three shortcuts. History, Bookmarks and Incognito are the defaults; Downloads and Settings are also available. New tab, tab count (return) and More stay fixed. Open **More → Saved pages** when saved pages are available. Changing these controls leaves the card deck and Space chips unchanged.
 - **Wallet-style stacked tab deck** (`ui/Wallet.kt`) — drag-to-reorder, swipe-to-close, undoable Space-scoped Close All, Read Later shelf, live thumbnails (`Thumbs.kt`), and playing indicator.
 - **Tab persistence, recreate preservation & smart sleeping** — restores tabs across restarts (with configurable **Auto-close tabs**: Off / 7 / 14 / 30 days); preserves in-memory tabs (including Incognito and when Restore tabs is off) across theme/dark-mode `recreate()` without writing Incognito to disk; keeps at most 5 live WebViews (3/2 on lower-RAM/low-memory devices) and trims on `onTrimMemory`.
 - **Pinned tabs** — stay at the front of their Space and survive Close All.
