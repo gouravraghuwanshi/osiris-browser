@@ -204,6 +204,28 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             c.drawPath(seg, paint)
         }
 
+        override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            if (face !in listOf(Face.IDLE, Face.MINI, Face.MEDIA)) return
+            info.className = android.widget.Button::class.java.name
+            info.contentDescription = "Address bar, ${idleText.text}"
+            info.isClickable = true
+            info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+            info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.pill_manage_tabs, "Tabs and Spaces"))
+            info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.pill_quick_actions, "Quick Actions"))
+        }
+
+        override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+            if (face == Face.IDLE || face == Face.MINI || face == Face.MEDIA) {
+                when (action) {
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK -> { openAddress(null); return true }
+                    R.id.pill_manage_tabs -> { host.islandCommand("tapcontrols"); return true }
+                    R.id.pill_quick_actions -> { host.islandOpenActions(); return true }
+                }
+            }
+            return super.performAccessibilityAction(action, arguments)
+        }
+
         override fun onInterceptTouchEvent(e: MotionEvent) = !face.big
 
         @SuppressLint("ClickableViewAccessibility")
@@ -391,7 +413,8 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         plusIcon.imageTintList = android.content.res.ColorStateList.valueOf(Palette.INK)
         plus.visibility = INVISIBLE
         plus.addView(plusIcon, FrameLayout.LayoutParams(dpi(18f), dpi(18f), Gravity.CENTER))
-        plus.contentDescription = "New tab"
+        card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        plus.contentDescription = plusLabel(false)
         plus.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { v.spring(Spring.SCALE_X, 0.9f); v.spring(Spring.SCALE_Y, 0.9f) }
@@ -399,7 +422,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             }
             false
         }
-        plus.setOnClickListener { Haptics.tap(it); host.islandCommand(if (scanMode) "scan" else "newtab") }
+        plus.setOnClickListener { Haptics.tap(it); host.islandCommand(if (scanMode) "scan" else if (app.ember.browser.data.Prefs.tapControls) "tapcontrols" else "newtab") }
         plus.setOnLongClickListener { Haptics.long(it); host.islandCommand("plusmenu"); true }
         addView(plus, LayoutParams(dpi(PILL_H), dpi(PILL_H)).apply { marginStart = -dpi(PILL_H) })
         setWillNotDraw(false)
@@ -779,7 +802,15 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
         if (p != hasPrev || n != hasNext) { hasPrev = p; hasNext = n; updateBrackets() }
     }
 
-    fun refreshGestureSetting() = updateBrackets()
+    private fun plusLabel(scan: Boolean) = when {
+        scan -> "Scan a QR code"
+        app.ember.browser.data.Prefs.tapControls -> "Tabs, Spaces and Quick Actions"
+        else -> "New tab"
+    }
+    fun refreshGestureSetting() {
+        plus.contentDescription = plusLabel(scanMode)
+        updateBrackets()
+    }
 
     private fun resize() {
         val (w, h) = target(face)
@@ -886,7 +917,7 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
     private fun setScan(on: Boolean) {
         if (on == scanMode) return
         scanMode = on
-        plus.contentDescription = if (on) "Scan a QR code" else "New tab"
+        plus.contentDescription = plusLabel(on)
         plusIcon.animate().cancel()
         plusIcon.animate().rotation(if (on) 135f else -135f).scaleX(0f).scaleY(0f).setDuration(140).withEndAction {
             plusIcon.setImageResource(if (on) R.drawable.ic_scan else R.drawable.ic_plus)

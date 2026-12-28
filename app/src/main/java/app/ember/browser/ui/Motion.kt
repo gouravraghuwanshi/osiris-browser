@@ -8,6 +8,7 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import app.ember.browser.R
+import app.ember.browser.data.Prefs
 
 /** Spring presets: the island's "bouncy but quick" feel. */
 object Spring {
@@ -47,6 +48,12 @@ fun <T : View> T.spring(
     velocity: Float? = null,
     end: (() -> Unit)? = null,
 ) {
+    if (Prefs.reduceMotion || (Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled())) {
+        cancelSpring(prop)
+        prop.setValue(this, to)
+        if (end != null) post { end() }
+        return
+    }
     @Suppress("UNCHECKED_CAST")
     val map = (getTag(R.id.springs) as? HashMap<Any, SpringSlot>) ?: HashMap<Any, SpringSlot>().also { setTag(R.id.springs, it) }
     val slot = map.getOrPut(prop) {
@@ -83,17 +90,18 @@ fun View.stopSprings() {
 
 /** Small, consistent haptic vocabulary. Respects the system "touch feedback" setting. */
 object Haptics {
-    fun tick(v: View) = v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-    fun tap(v: View) = v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-    fun open(v: View) = v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-    fun long(v: View) = v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    fun confirm(v: View) = v.performHapticFeedback(
+    private fun View.feedback(kind: Int) = Prefs.haptics && performHapticFeedback(kind)
+    fun tick(v: View) = v.feedback(HapticFeedbackConstants.CLOCK_TICK)
+    fun tap(v: View) = v.feedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    fun open(v: View) = v.feedback(HapticFeedbackConstants.CONTEXT_CLICK)
+    fun long(v: View) = v.feedback(HapticFeedbackConstants.LONG_PRESS)
+    fun confirm(v: View) = v.feedback(
         if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
     )
-    fun reject(v: View) = v.performHapticFeedback(
+    fun reject(v: View) = v.feedback(
         if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
     )
-    fun threshold(v: View) = v.performHapticFeedback(
+    fun threshold(v: View) = v.feedback(
         if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CLOCK_TICK
     )
 }

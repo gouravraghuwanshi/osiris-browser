@@ -144,7 +144,7 @@ object Kit {
         val card = when { incognito -> 0xFF1E1729.toInt(); dark -> 0xFF17171A.toInt(); paper -> 0xFFFAF3E3.toInt(); else -> 0xFFFFFFFF.toInt() }
         val raised = when { incognito -> 0xFF2B223B.toInt(); dark -> 0xFF26262A.toInt(); paper -> 0xFFE9DCC0.toInt(); else -> 0xFFEDEDF0.toInt() }
         val ink = when { dark -> 0xFFF5F5F7.toInt(); paper -> 0xFF111111.toInt(); else -> 0xFF111113.toInt() }
-        val soft = when { incognito -> 0xFFB4ACC6.toInt(); dark -> 0xFF8E8E93.toInt(); paper -> 0xFF5C5346.toInt(); else -> 0xFF5E5E66.toInt() }
+        val soft = when { app.ember.browser.data.Prefs.highContrastLabels -> ink; incognito -> 0xFFB4ACC6.toInt(); dark -> 0xFF8E8E93.toInt(); paper -> 0xFF5C5346.toInt(); else -> 0xFF5E5E66.toInt() }
         val line = when { dark -> 0x14FFFFFF; paper -> 0x1F5A4120; else -> 0x12000000 }
         // Unified high-contrast Toggle Squash palette (never white-on-white or random hourly hues)
         val switchOnTrack = when { incognito -> 0xFFC4B5FF.toInt(); dark -> 0xFFF5F5F7.toInt(); paper -> 0xFF1C1915.toInt(); else -> 0xFF111113.toInt() }
@@ -514,7 +514,7 @@ class Sheet(private val a: Activity, title: String, sub: String? = null, incogni
             }
         }
         root.addView(grabber, LinearLayout.LayoutParams(-1, a.dp(24f).toInt()))
-        val titleView = Kit.text(a, title, 20f, col.ink, Kit.FUNKY)
+        val titleView = Kit.text(a, title, 20f, col.ink, Kit.FUNKY, lines = 3)
         root.addView(titleView, LinearLayout.LayoutParams(-1, -2).apply {
             marginStart = a.dp(16f).toInt(); marginEnd = a.dp(16f).toInt()
         })
@@ -584,8 +584,8 @@ class Sheet(private val a: Activity, title: String, sub: String? = null, incogni
             row.addView(View(a), LinearLayout.LayoutParams(a.dp(14f).toInt(), 1))
         }
         val texts = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(Kit.text(a, label, 16f, col.ink, Kit.MEDIUM))
-        if (sub != null) texts.addView(Kit.text(a, sub, 13f, col.soft), LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(3f).toInt() })
+        texts.addView(Kit.text(a, label, 16f, col.ink, Kit.MEDIUM, lines = 5))
+        if (sub != null) texts.addView(Kit.text(a, sub, 13f, col.soft, lines = 5), LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(3f).toInt() })
         row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         if (selected) row.addView(Kit.icon(a, R.drawable.ic_check, col.accent, 22f))
         body.addView(row)
@@ -597,8 +597,8 @@ class Sheet(private val a: Activity, title: String, sub: String? = null, incogni
             gravity = Gravity.CENTER_VERTICAL; minimumHeight = a.dp(56f).toInt()
             setPadding(a.dp(16f).toInt(), 0, a.dp(14f).toInt(), 0)
         }
-        row.addView(Kit.text(a, label, 16f, col.ink, Kit.MEDIUM), LinearLayout.LayoutParams(0, -2, 1f))
-        val sw = OSwitch(a, value, col).apply { this.onChange = onChange }
+        row.addView(Kit.text(a, label, 16f, col.ink, Kit.MEDIUM, lines = 5), LinearLayout.LayoutParams(0, -2, 1f))
+        val sw = OSwitch(a, value, col).apply { contentDescription = label; this.onChange = onChange }
         row.addView(sw)
         row.setOnTouchListener { _, e ->
             when (e.actionMasked) {
@@ -614,13 +614,15 @@ class Sheet(private val a: Activity, title: String, sub: String? = null, incogni
     /** Buttons at the bottom: the primary one is filled. */
     fun buttons(cancel: String?, ok: String, onOk: () -> Unit) = apply {
         footer.visibility = View.VISIBLE
-        fun btn(t: String, primary: Boolean, click: () -> Unit) = Kit.text(a, t, 15f, if (primary) col.onAccent else col.ink, Kit.BOLD).apply {
+        fun btn(t: String, primary: Boolean, click: () -> Unit) = Kit.text(a, t, 15f, if (primary) col.onAccent else col.ink, Kit.BOLD, lines = 3).apply {
+            minimumHeight = a.dp(48f).toInt()
+            setPadding(0, a.dp(8f).toInt(), 0, a.dp(8f).toInt())
             gravity = Gravity.CENTER
             background = rounded(if (primary) col.accent else col.raised, a.dp(24f))
             Kit.pressable(this)
             setOnClickListener { Haptics.tap(it); click() }
         }
-        val lp = { LinearLayout.LayoutParams(0, a.dp(48f).toInt(), 1f).apply { marginStart = a.dp(8f).toInt(); marginEnd = a.dp(8f).toInt() } }
+        val lp = { LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = a.dp(8f).toInt(); marginEnd = a.dp(8f).toInt() } }
         if (cancel != null) footer.addView(btn(cancel, false) { d.dismiss() }, lp())
         footer.addView(btn(ok, true) { d.dismiss(); onOk() }, lp())
     }

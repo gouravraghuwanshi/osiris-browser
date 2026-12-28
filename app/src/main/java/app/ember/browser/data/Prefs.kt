@@ -244,6 +244,22 @@ object Prefs {
         set(v) = p.edit().putBoolean("shrinkReading", v).apply()
 
     /** Allow horizontal/vertical swipe and pull gestures on the bottom pill (tap & hold remain active). */
+    var reduceMotion: Boolean
+        get() = p.getBoolean("reduceMotion", false)
+        set(v) = p.edit().putBoolean("reduceMotion", v).apply()
+    var haptics: Boolean
+        get() = p.getBoolean("haptics", true)
+        set(v) = p.edit().putBoolean("haptics", v).apply()
+    var leftPill: Boolean
+        get() = p.getBoolean("leftPill", false)
+        set(v) = p.edit().putBoolean("leftPill", v).apply()
+    var tapControls: Boolean
+        get() = p.getBoolean("tapControls", false)
+        set(v) = p.edit().putBoolean("tapControls", v).apply()
+    var highContrastLabels: Boolean
+        get() = p.getBoolean("highContrastLabels", false)
+        set(v) = p.edit().putBoolean("highContrastLabels", v).apply()
+
     var pillGestures: Boolean
         get() = p.getBoolean("pillGestures", true)
         set(v) = p.edit().putBoolean("pillGestures", v).apply()

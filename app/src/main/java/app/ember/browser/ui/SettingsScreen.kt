@@ -107,6 +107,25 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
         toggle(R.drawable.ic_fullscreen, "Full screen", Prefs.fullscreen) { Prefs.fullscreen = it; (act as? app.ember.browser.BrowserActivity)?.applyFullscreen() }
 
         section()
+        row(R.drawable.ic_tabs, "Accessibility", "Tap controls, motion, contrast and haptics") {
+            Sheet(act, "Accessibility").apply {
+                check("Tap + for tabs, Spaces and Quick Actions", Prefs.tapControls) {
+                    Prefs.tapControls = it
+                    (act as? BrowserActivity)?.applyPillGestures()
+                }
+                check("Left-align the collapsed pill", Prefs.leftPill) {
+                    Prefs.leftPill = it
+                    (act as? BrowserActivity)?.applyPillGestures()
+                }
+                check("Reduce spring motion", Prefs.reduceMotion) { Prefs.reduceMotion = it }
+                check("Haptic feedback", Prefs.haptics) { Prefs.haptics = it }
+                check("High contrast labels", Prefs.highContrastLabels) { Prefs.highContrastLabels = it }
+                onDismiss { if (visible) { c = Kit.Colors(act); build() } }
+                buttons(null, "Done") {}
+            }.show()
+        }
+
+        section()
         row(R.drawable.ic_search, "Search engine", Prefs.searchEngine.label) { pickEngine() }
         toggle(R.drawable.ic_sparkles, "Search suggestions", Prefs.searchSuggestions) { Prefs.searchSuggestions = it }
         row(R.drawable.ic_phone, "User client", UserClient.Preset.fromId(Prefs.userClientId).label) {
@@ -328,17 +347,18 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
         }
         // Orion's tiles: one quiet graphite, the Now Bar's wide shape; colour is saved for content
         r.addView(Kit.tile(this, icon, c.raised, 30f, 8f, c.ink), LinearLayout.LayoutParams(dpi(40f), dpi(30f)))
-        r.addView(Kit.text(this, title, 16.5f, c.ink, Kit.MEDIUM).apply { setPadding(dpi(16f), 0, dpi(8f), 0) },
-            LinearLayout.LayoutParams(0, -2, 1f))
+        r.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(4f), dpi(8f), dpi(4f))
+            addView(Kit.text(context, title, 16.5f, c.ink, Kit.MEDIUM, lines = Int.MAX_VALUE))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         g.addView(r)
         return r
     }
 
     private fun row(icon: Int, title: String, value: String?, onClick: () -> Unit) {
         val r = baseRow(icon, title)
-        if (!value.isNullOrEmpty()) r.addView(Kit.text(this, value, 14.5f, c.soft).apply {
-            maxWidth = dpi(140f); setPadding(0, 0, dpi(6f), 0)
-        })
+        if (!value.isNullOrEmpty()) (r.getChildAt(1) as LinearLayout).addView(Kit.text(this, value, 14f, c.soft, lines = Int.MAX_VALUE))
         r.addView(Kit.icon(this, R.drawable.ic_chevron_right, c.soft, 17f))
         r.setOnClickListener { Haptics.tap(it); onClick() }
     }
@@ -346,6 +366,7 @@ class SettingsScreen(act: Activity, host: ScreenHost) : Screen(act, host) {
     private fun toggle(icon: Int, title: String, value: Boolean, onChange: (Boolean) -> Unit) {
         val r = baseRow(icon, title)
         val sw = OSwitch(this, value, c)
+        sw.contentDescription = title
         sw.onChange = onChange
         r.addView(sw)
         r.setOnTouchListener { _, e ->

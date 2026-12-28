@@ -479,7 +479,10 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     }
 
     /** Refresh pill swipe-bracket visibility live after toggling pill gestures. */
-    fun applyPillGestures() = island.refreshGestureSetting()
+    fun applyPillGestures() {
+        island.refreshGestureSetting()
+        applyInsets(insetTop, insetBottom, insetNav)
+    }
 
     /** Android is short of memory: put every tab but the one on screen (and playing media) to sleep. */
     override fun onTrimMemory(level: Int) {
@@ -692,8 +695,12 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         }
         val lp = island.layoutParams as FrameLayout.LayoutParams
         val m = bottom + dp(12)
-        if (lp.bottomMargin != m || lp.leftMargin != left || lp.rightMargin != right) {
-            lp.bottomMargin = m; lp.leftMargin = left; lp.rightMargin = right
+        val alignLeft = Prefs.leftPill && !island.face.big
+        val gravity = Gravity.BOTTOM or (if (alignLeft) Gravity.LEFT else Gravity.CENTER_HORIZONTAL)
+        val start = left + if (alignLeft) dp(12) else 0
+        if (lp.bottomMargin != m || lp.leftMargin != start || lp.rightMargin != right || lp.gravity != gravity) {
+            lp.gravity = gravity
+            lp.bottomMargin = m; lp.leftMargin = start; lp.rightMargin = right
             island.layoutParams = lp
         }
         island.setAvailableHeight(root.height - top - m - dp(16))
@@ -1001,6 +1008,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
     }
 
     override fun islandFaceChanged(face: Face) {
+        if (Prefs.leftPill && ::wallet.isInitialized) applyInsets(insetTop, insetBottom, insetNav)
         val dim = face.big && face != Face.FIND
         if (dim && scrim.visibility != View.VISIBLE) {
             scrim.visibility = View.VISIBLE; scrim.animate().alpha(1f).setDuration(200).start()
@@ -1200,6 +1208,38 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
         }
     }
 
+    private fun openTapControls() {
+        val sheet = Sheet(this, "Tabs and Spaces", spaceById(activeSpaceId).name, current?.incognito == true)
+        sheet.option("New tab", icon = R.drawable.ic_plus) { newTab(false) }
+        sheet.option("Incognito tab", icon = R.drawable.ic_incognito) { newTab(true) }
+        sheet.option("Quick Actions") { islandOpenActions() }
+        sheet.option("Manage Spaces") { openManageSpacesSheet() }
+        spaces.forEach { sp ->
+            sheet.option(sp.name, if (sp.id == activeSpaceId) "Active Space" else "Switch Space", selected = sp.id == activeSpaceId) {
+                switchToSpace(sp)
+            }
+        }
+        spaceTabs(activeSpaceId).forEach { tab ->
+            val title = if (tab.incognito && current?.incognito != true) "Private tab" else tab.displayTitle
+            val status = listOfNotNull(if (tab === current) "Current" else null, if (tab.incognito) "Incognito" else null,
+                if (tab.pinned) "Pinned" else null, "Tab options").joinToString(" · ")
+            sheet.option(title, status, R.drawable.ic_tabs) {
+                if (tab !in tabs) return@option
+                val actions = Sheet(this, "Tab options", title, tab.incognito)
+                actions.option("Switch to tab") { walletPick(tab.id) }
+                actions.option(if (tab.pinned) "Unpin tab" else "Pin tab") { walletPin(tab.id) }
+                if (!tab.incognito) actions.option("Move to Space") { if (tab in tabs) openMoveTabToSpaceSheet(tab) }
+                if (!tab.pinned) actions.option("Close tab") {
+                    Sheet(this, "Close tab?", title, tab.incognito).buttons("Cancel", "Close") {
+                        if (tab in tabs && !tab.pinned) { walletClose(tab.id); saveTabs() }
+                    }.show()
+                }
+                actions.show()
+            }
+        }
+        sheet.show()
+    }
+
     private fun switchToSpace(target: Space) {
         if (activeSpaceId == target.id) return
         activeSpaceId = target.id
@@ -1318,7 +1358,9 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             "incognito" -> newTab(true)
             "scan" -> com.google.zxing.integration.android.IntentIntegrator(this).setPrompt("Point at a QR code").setBeepEnabled(false)
                 .setOrientationLocked(false).initiateScan()
+            "tapcontrols" -> openTapControls()
             "plusmenu" -> Sheet(this, "New", null)
+                .option("Tabs and Spaces", "Manage without swiping", R.drawable.ic_tabs) { openTapControls() }
                 .option("Incognito tab", "Nothing is saved", R.drawable.ic_incognito) { newTab(true) }
                 .option("Scan a QR code", "Opens the link it holds", R.drawable.ic_camera) {
                     com.google.zxing.integration.android.IntentIntegrator(this).setPrompt("Point at a QR code").setBeepEnabled(false)
