@@ -278,6 +278,20 @@ object Prefs {
     fun permAllowed(host: String?, kind: String) = host != null && host in hostSet("perm_$kind")
     fun allowPerm(host: String, kind: String) = toggleHost("perm_$kind", host, true)
 
+    fun revokePerm(host: String, kind: String) = toggleHost("perm_$kind", host, false)
+
+    fun resetSitePreferences(host: String) {
+        setAdblockDisabledFor(host, false)
+        setDesktopFor(host, false)
+        setUserClientFor(host, null)
+        setCustomUserAgentFor(host, null)
+        setTextZoomFor(host, 100)
+        toggleHost("lift", host, false)
+        toggleHost("nolift", host, false)
+        toggleHost("httpOnly", host, false)
+        for (kind in listOf("cam", "mic", "geo", "drm")) revokePerm(host, kind)
+    }
+
     private fun desktopBase(host: String) =
         app.ember.browser.UserClient.siteKey(host)
 

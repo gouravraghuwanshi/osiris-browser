@@ -2127,6 +2127,12 @@ class Island(ctx: Context, private val host: IslandHost) : LinearLayout(ctx) {
             ellipsize = TextUtils.TruncateAt.END
         }
         headerRow.addView(titleTv, LayoutParams(0, -2, 1f).apply { marginEnd = dpi(8f) })
+        if (spec.onPage) {
+            headerRow.contentDescription = "Site controls for ${spec.title}"
+            headerRow.setOnClickListener {
+                if (pendingCmd == null && face == Face.ACTIONS) fireCmd("sitecontrols", 0L)
+            }
+        }
 
         fun headerCircle(res: Int, desc: String, active: Boolean = false, showDot: Boolean = false, onClick: () -> Unit): FrameLayout {
             val btn = FrameLayout(context).apply {

@@ -1267,6 +1267,7 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
             return
         }
         when (id) {
+            "sitecontrols" -> { island.rest(); t?.let { openSiteControls(it) }; return }
             "shield" -> { Prefs.useCmd(id); openShield(); return }
             "find" -> { Prefs.useCmd(id); island.openFind(); return }
             "copy_inline" -> {
@@ -1406,6 +1407,89 @@ class BrowserActivity : Activity(), IslandHost, WalletHost, Downloads.Ui, app.em
                 onExtensionsChanged(ext.row.id, fromSettings = false)
             },
         )
+    }
+
+    private fun openSiteControls(t: Tab) {
+        val host = t.host ?: return
+        val web = t.webView ?: return
+        val url = web.url ?: return
+        val uri = Uri.parse(url)
+        if (uri.scheme !in setOf("http", "https") || uri.host != host) return
+        fun valid() = current === t && t.webView === web && t.host == host && web.url == url
+        val sheet = Sheet(this, "Site controls", "$host · ${uri.scheme?.uppercase()} · ${spaceById(t.spaceId).name}", t.incognito)
+        sheet.add(Kit.text(this, if (uri.scheme == "https") "HTTPS address" else "HTTP · Connection is not encrypted", 14f, Kit.Colors(this, t.incognito).ink, lines = 2))
+        fun item(label: String, sub: String, pick: () -> Unit) {
+            sheet.option(label, sub) { if (valid()) pick() else island.flash("Page changed") }
+        }
+        val storageSupported = WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)
+        if (storageSupported && (!t.incognito || multiProfileOk)) item("Clear site data", "Cookies and storage in this profile") {
+            Sheet(this, "Clear site data?", null, t.incognito).apply {
+                add(Kit.text(this@BrowserActivity, "WebView clears the site containing $host, including related subdomains in this profile. Spaces sharing the profile are affected. You may be signed out.", 15f, Kit.Colors(this@BrowserActivity, t.incognito).ink, lines = Int.MAX_VALUE))
+                buttons("Cancel", "Clear") {
+                    if (!valid()) return@buttons
+                    runCatching {
+                        val storage = if (multiProfileOk) WebViewCompat.getProfile(web).webStorage else android.webkit.WebStorage.getInstance()
+                        androidx.webkit.WebStorageCompat.deleteBrowsingDataForSite(storage, url) {
+                            if (!isDestroyed && !isFinishing && valid()) island.flash("Site data cleared")
+                        }
+                    }.onFailure { island.flash("Could not clear site data") }
+                }
+            }.show()
+        }
+        if (t.incognito) {
+            sheet.add(Kit.text(this, "Incognito · Saved site preferences are not editable here.", 15f, Kit.Colors(this, true).ink, lines = Int.MAX_VALUE))
+            sheet.show(); return
+        }
+        val colors = Kit.Colors(this)
+        sheet.add(Kit.text(this, "Preferences are shared across Spaces. Desktop and user agent apply to ${UserClient.siteKey(host)}.", 14f, colors.soft, lines = Int.MAX_VALUE))
+        val shield = if (!Prefs.adblockEnabled) "Off globally" else if (Prefs.isAdblockDisabledFor(host)) "Off here" else "On"
+        item("Shield · $shield", "${t.blocked.get()} blocked on this page") { openShield() }
+        item("Desktop mode", if (t.desktop) "On" else "Off") {
+            val next = !t.desktop
+            Prefs.setDesktopFor(host, next)
+            applyDesktop(t, next)
+            val target = if (next) desktopUrlFor(url) else url
+            if (target == url) web.reload() else web.loadUrl(target)
+        }
+        item("User agent", Prefs.userClientFor(host)?.let { UserClient.Preset.fromId(it).label } ?: "Browser default") {
+            UserClient.openPickerSheet(this, host) { _, _ ->
+                if (valid()) {
+                    val desktop = Prefs.isDesktopFor(host)
+                    applyDesktop(t, desktop)
+                    val target = if (desktop) desktopUrlFor(url) else url
+                    if (target == url) web.reload() else web.loadUrl(target)
+                    updateIsland()
+                }
+            }
+        }
+        item("Text size", "${Prefs.textZoomFor(host)}%") {
+            Sheet(this, "Text size", host).apply {
+                for ((step, label) in listOf(-1 to "Smaller", 1 to "Larger", 0 to "Reset to 100%")) {
+                    option(label) { if (valid()) { islandTextSize(step); openSiteControls(t) } }
+                }
+            }.show()
+        }
+        val lift = Prefs.liftFor(host) ?: Prefs.liftPage
+        item("Lift above pill", if (lift) "On" else "Off") { Prefs.setLiftFor(host, !lift); updateLift() }
+        val allowed = mapOf("cam" to "Camera", "mic" to "Microphone", "geo" to "Location", "drm" to "Protected media").filterKeys { Prefs.permAllowed(host, it) }
+        item("Site permissions", "${allowed.size} remembered grants") {
+            Sheet(this, "Site permissions", if (allowed.isEmpty()) "No saved grants for $host" else "Forget an allowance for future requests").apply {
+                allowed.forEach { (kind, label) -> option("Forget $label") { if (valid()) Prefs.revokePerm(host, kind) } }
+                buttons(null, "Done") {}
+            }.show()
+        }
+        item("Reset site preferences", "Keep cookies and browsing data") {
+            Sheet(this, "Reset preferences?").apply {
+                add(Kit.text(this@BrowserActivity, "Reset Shield, permissions, HTTPS exceptions, text size and pill layout for $host across Spaces, plus desktop and user agent for ${UserClient.siteKey(host)}. Reload this page.", 15f, colors.ink, lines = Int.MAX_VALUE))
+                buttons("Cancel", "Reset") {
+                    if (!valid()) return@buttons
+                    Prefs.resetSitePreferences(host)
+                    web.settings.textZoom = 100
+                    applyDesktop(t, false); updateLift(); updateIsland(); web.reload()
+                }
+            }.show()
+        }
+        sheet.show()
     }
 
     private fun openShield() {
