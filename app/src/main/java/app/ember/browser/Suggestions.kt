@@ -21,9 +21,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 
-/** One row in the address bar dropdown. url == null means "search for text". */
-data class Suggestion(val text: String, val url: String?, val sub: String = "", val cmd: String? = null)
-
 /** Address bar suggestions from bookmarks/history plus debounced search engine suggestions. */
 class Suggestions(
     private val ctx: Context,
@@ -32,6 +29,8 @@ class Suggestions(
 ) : BaseAdapter() {
     private val items = ArrayList<Suggestion>()
     private val io = Executors.newSingleThreadExecutor()
+    private val network = Executors.newSingleThreadExecutor()
+    private var remoteJob: java.util.concurrent.Future<*>? = null
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var generation = 0
     private var pendingRemote: Runnable? = null
@@ -47,7 +46,10 @@ class Suggestions(
     var iconFor: (host: String) -> android.graphics.Bitmap? = { null }
 
     fun query(q: String, incognito: Boolean) {
+        if (io.isShutdown) return
         val gen = ++generation
+        remoteJob?.cancel(true)
+        remoteJob = null
         pendingRemote?.let { main.removeCallbacks(it); pendingRemote = null }
         if (q.startsWith(">")) {
             val f = q.removePrefix(">").trim().lowercase()
@@ -71,27 +73,21 @@ class Suggestions(
             return
         }
         val needRemote = Prefs.searchSuggestions && !incognito
-        // Fetch local immediately; only publish local-only when we have nothing on screen or
-        // remote suggestions are off. Otherwise wait briefly for the debounced merged result so
-        // typing doesn't shrink/flash the dropdown twice per character.
+        // Workers never read adapter state. Join both results on the main thread.
+        val results = SuggestionResults { rows -> if (gen == generation) applyItems(rows) }
         runIo {
             if (gen != generation) return@runIo
             val local = Db.suggest(q, 4).map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url) }
-            if (!needRemote) {
-                post(gen, local.reversed())
-            } else if (items.isEmpty() && local.isNotEmpty()) {
-                post(gen, local.reversed())
-            }
+            main.post { if (gen == generation) results.local(local) }
         }
         if (!needRemote) return
         val task = Runnable {
-            runIo {
-                if (gen != generation) return@runIo
-                val local = Db.suggest(q, 4).map { Suggestion(it.title.ifBlank { it.url }, it.url, it.url) }
+            if (gen != generation) return@Runnable
+            pendingRemote = null
+            remoteJob = network.submit {
+                if (gen != generation) return@submit
                 val remote = fetchRemote(q)
-                if (gen != generation) return@runIo
-                val merged = local + remote.filter { r -> local.none { it.text.equals(r, ignoreCase = true) } }.take(5).map { Suggestion(it, null) }
-                post(gen, merged.reversed())
+                main.post { if (gen == generation) results.remote(remote) }
             }
         }
         pendingRemote = task
@@ -132,6 +128,7 @@ class Suggestions(
             var total = 0
             c.inputStream.use { inp ->
                 while (true) {
+                    if (Thread.currentThread().isInterrupted) return emptyList()
                     val n = inp.read(buf); if (n < 0) break
                     total += n; if (total > 256 * 1024) return emptyList()
                     out.write(buf, 0, n)
@@ -149,6 +146,8 @@ class Suggestions(
         generation++
         pendingRemote = null
         main.removeCallbacksAndMessages(null)
+        remoteJob?.cancel(true)
+        network.shutdownNow()
         io.shutdownNow()
     }
 
